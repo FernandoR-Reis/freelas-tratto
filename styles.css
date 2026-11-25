@@ -315,3 +315,9 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-
 .tip.show{opacity:1}
 [data-tip]{cursor:default}
 .hidden{display:none !important}
+.auth-screen{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg)}
+.auth-card{width:min(100%,420px);display:flex;flex-direction:column;gap:14px;padding:24px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.auth-card h1{font-size:24px}
+.auth-card p{margin:0}
+.auth-message{font-size:13px;color:var(--muted);min-height:1.3em}
+.auth-message.err{color:var(--red)}

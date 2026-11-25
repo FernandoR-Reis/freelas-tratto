@@ -1,10 +1,15 @@
+import { createClient } from '@supabase/supabase-js';
+
 (function(){
+  const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+  const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
   const EMAIL_TO = ['tatiana.feltran@ativosassessoria.com'];
   const EMAIL_CC = ['joao.zippy@gmail.com', 'fernando.zippy4@gmail.com', 'pedrot.zippy@gmail.com'];
 
   // ---------- state ----------
   const state = { freelas: {}, escalas: {}, envios: {}, confirmacoes: {}, recusas: {}, loadedF:false, loadedE:false };
   let db = null;
+  let supabase = null;
   let senderName = 'Equipe Tratto'; // nome de quem está usando a página (assinatura dos e-mails)
   const today = new Date(); today.setHours(0,0,0,0);
   let calMode = 'semana';
@@ -838,11 +843,8 @@
     }
     armedSend = null;
     btn.disabled = true; btn.textContent = 'Enviando…';
-    let mcp = null;
-    try { mcp = await window.claude.use('mcp'); } catch(e){}
-    if (!mcp){ toast('Gmail indisponível aqui — use “Copiar e-mail”'); btn.disabled = false; btn.textContent = label; return; }
     try {
-      await mcp.callTool('Gmail', 'send_message', { to: EMAIL_TO, cc: EMAIL_CC, subject: mail.subject, body: mail.text, htmlBody: mail.html });
+      await sendMail('payment', mail);
     } catch(err){
       const code = err && err.code;
       if (code === 'server_not_connected' || code === 'not_connected') toast('Conecte o Gmail no Claude para enviar');
@@ -1124,7 +1126,15 @@
   }
   function slotMap(questions){
     const m = {}; let order = 0;
-    (questions || []).forEach(q => { if (q.type !== 'MULTIPLE_CHOICE') return; order++; const mm = /d(\d)/.exec(q.label || ''); m[q.id] = mm ? Number(mm[1]) : order; });
+    (questions || []).forEach(q => {
+      if (q.type !== 'MULTIPLE_CHOICE' && q.type !== 'QUESTION') return;
+      const labels = [q.label, q.title, ...(q.fields || []).map(f => f.title)].filter(Boolean).join(' ');
+      const match = /d([1-7])\b/i.exec(labels);
+      if (match || q.type === 'MULTIPLE_CHOICE'){
+        order++;
+        m[q.id] = match ? Number(match[1]) : order;
+      }
+    });
     return m;
   }
   function answerOf(a){ const t = Array.isArray(a) ? a.join(' ') : String(a == null ? '' : a); return /confirmo/i.test(t) ? 'sim' : /não vou|nao vou/i.test(t) ? 'nao' : null; }
@@ -1156,14 +1166,17 @@
   }
   async function syncTally(manual){
     if (tallyBusy || !db) return; tallyBusy = true;
-    let mcp = null; try { mcp = await window.claude.use('mcp'); } catch(e){}
-    if (!mcp){ tallyBusy = false; if (manual) toast('Tally indisponível aqui'); return; }
     try {
       const start = ymd(addDays(today, -45));
       const latest = {}; let page = 1, more = true;
       while (more && page <= 5){
-        const res = await mcp.callTool('Tally', 'fetch_submissions', { formId: TALLY_FORM, limit: 500, page, filter: { status: 'completed', startDate: start } });
-        const d = extractTallyData(res); if (!d) break;
+        const response = await fetch('/api/tally', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json', 'Authorization':'Bearer ' + (await currentAccessToken())},
+          body: JSON.stringify({startDate:start, page})
+        });
+        if (!response.ok) throw new Error('Tally request failed (' + response.status + ')');
+        const d = extractTallyData(await response.json()); if (!d) break;
         const slots = slotMap(d.questions);
         d.submissions.forEach(sub => parseSubmissionMulti(sub, slots).forEach(x => { if (!latest[x.escala] || latest[x.escala].at < x.at) latest[x.escala] = x; }));
         more = !!d.hasMore; page++;
@@ -1182,8 +1195,8 @@
       if (manual) toast(changed ? changed + (changed === 1 ? ' resposta nova' : ' respostas novas') : 'Nenhuma resposta nova');
       if ($('waModal').classList.contains('open')) renderWaList();
     } catch(err){
-      const code = err && err.code;
-      if (manual) toast(code === 'server_not_connected' || code === 'not_connected' ? 'Conecte o Tally no Claude para ler as respostas' : 'Não consegui ler as respostas do Tally');
+      const message = 'Não foi possível atualizar as respostas do Tally. Verifique a integração e tente de novo.';
+      if (manual) toast(message); else setStatus(message,true);
     }
     tallyBusy = false;
   }
@@ -1360,15 +1373,12 @@
       return;
     }
     armedAn = null; btn.disabled = true; btn.textContent = 'Enviando…';
-    let mcp = null; try { mcp = await window.claude.use('mcp'); } catch(e){}
-    if (!mcp){ toast('Gmail indisponível aqui'); btn.disabled = false; btn.textContent = 'Enviar análises por e-mail'; return; }
     try {
-      await mcp.callTool('Gmail', 'send_message', { to: AN_TO, cc: AN_CC, subject: mail.subject, body: mail.text, htmlBody: mail.html });
+      await sendMail('analysis', mail);
       anSent[key] = new Date().toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
       toast('Análises enviadas para o Fernando e o João'); renderAnalises();
     } catch(err){
-      const code = err && err.code;
-      toast(code === 'server_not_connected' || code === 'not_connected' ? 'Conecte o Gmail no Claude para enviar' : 'Não foi possível enviar — tente de novo');
+      toast('Não foi possível enviar o e-mail. Verifique a integração e tente de novo.');
       btn.disabled = false; btn.textContent = 'Enviar análises por e-mail';
     }
   }
@@ -1493,45 +1503,183 @@
   showTab(location.hash.slice(1));
   renderAll();
 
-  (async function whoAmI(){
-    try {
-      const user = await (window.claude && window.claude.use ? window.claude.use('user') : null);
-      if (!user) return;
-      const me = await user.me();
-      if (me && me.name){ senderName = me.name; renderPayments(); renderAnalises(); }
-    } catch(e){}
-  })();
-
-  (async function connect(){
-    try { db = await (window.claude && window.claude.use ? window.claude.use('db') : null); } catch(e){ db = null; }
-    if (!db){ setStatus('Não foi possível acessar os dados salvos nesta visualização.', true); return; }
+  async function currentAccessToken(){
+    const {data:{session}, error} = await supabase.auth.getSession();
+    if (error) throw error;
+    if (!session) throw new Error('Sua sessão expirou. Entre novamente.');
+    return session.access_token;
+  }
+  async function sendMail(kind, mail){
+    const response = await fetch('/api/email', {
+      method:'POST',
+      headers:{'Content-Type':'application/json', 'Authorization':'Bearer ' + await currentAccessToken()},
+      body:JSON.stringify({kind, subject:mail.subject, text:mail.text, html:mail.html})
+    });
+    if (!response.ok){
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.error || 'Não foi possível enviar o e-mail');
+    }
+    return response.json();
+  }
+  const COLLECTIONS = ['freelas','escalas','recusas','confirmacoes','envios'];
+  function createDb(client){
+    return {
+      collection(name){
+        if (!COLLECTIONS.includes(name)) throw new Error('Coleção não permitida');
+        async function snapshot(callback){
+          const {data,error} = await client.from('tratto_documents').select('id,data').eq('collection',name);
+          if (error) throw error;
+          callback({docs:data.map(row => ({id:row.id,data:() => row.data})),metadata:{fromCache:false}});
+        }
+        return {
+          onSnapshot(callback,onError){
+            let active = true;
+            const channel = client.channel('tratto-' + name + '-' + Math.random().toString(36).slice(2))
+              .on('postgres_changes',{event:'*',schema:'public',table:'tratto_documents',filter:'collection=eq.' + name},() => {
+                snapshot(callback).catch(error => { if (active && onError) onError(error); });
+              })
+              .subscribe((status,error) => {
+                if (status === 'CHANNEL_ERROR' && onError) onError(error || new Error('Realtime indisponível'));
+              });
+            snapshot(callback).catch(error => { if (active && onError) onError(error); });
+            return () => { active = false; client.removeChannel(channel); };
+          },
+          doc(id){
+            return {
+              async set(value){
+                const {error} = await client.from('tratto_documents').upsert({collection:name,id,data:value},{onConflict:'collection,id'});
+                if (error) throw error;
+              },
+              async update(changes){
+                const {error} = await client.rpc('merge_tratto_document',{target_collection:name,target_id:id,changes});
+                if (error) throw error;
+              },
+              async delete(){
+                const {error} = await client.from('tratto_documents').delete().eq('collection',name).eq('id',id);
+                if (error) throw error;
+              }
+            };
+          },
+          async add(value){
+            const id = crypto.randomUUID();
+            const {error} = await client.from('tratto_documents').insert({collection:name,id,data:value});
+            if (error) throw error;
+            return {id};
+          }
+        };
+      }
+    };
+  }
+  const authScreen = $('authScreen'), appRoot = $('appRoot'), authMessage = $('authMessage');
+  function showAuthMessage(message, isError){
+    authMessage.textContent = message || '';
+    authMessage.classList.toggle('err', !!isError);
+  }
+  let activeUserId = null, subscriptionCleanups = [];
+  let pendingUserId = null;
+  function clearUserData(){
+    state.freelas = {}; state.escalas = {}; state.envios = {};
+    state.confirmacoes = {}; state.recusas = {};
+    state.loadedF = false; state.loadedE = false;
+  }
+  function clearSubscriptions(){
+    subscriptionCleanups.forEach(stop => stop());
+    subscriptionCleanups = [];
+  }
+  async function startApp(session){
+    if (!session){
+      clearSubscriptions();
+      activeUserId = null;
+      pendingUserId = null;
+      db = null;
+      clearUserData();
+      appRoot.classList.add('hidden');
+      authScreen.classList.remove('hidden');
+      $('googleLogin').classList.remove('hidden');
+      $('googleLogout').classList.add('hidden');
+      showAuthMessage('Entre com sua conta Google para continuar.');
+      return;
+    }
+    if (session.user.id === activeUserId && db) return;
+    if (session.user.id === pendingUserId) return;
+    clearSubscriptions();
+    activeUserId = null;
+    db = null;
+    pendingUserId = session.user.id;
+    const {data:allowed,error} = await supabase.rpc('is_tratto_allowed');
+    if (pendingUserId !== session.user.id) return;
+    pendingUserId = null;
+    if (error) throw error;
+    if (!allowed){
+      clearUserData();
+      appRoot.classList.add('hidden');
+      authScreen.classList.remove('hidden');
+      $('googleLogin').classList.add('hidden');
+      $('googleLogout').classList.remove('hidden');
+      showAuthMessage('Esta conta ainda não tem acesso. Peça ao administrador para autorizá-la.',true);
+      return;
+    }
+    activeUserId = session.user.id;
+    senderName = session.user.user_metadata.full_name || session.user.email || senderName;
+    authScreen.classList.add('hidden');
+    appRoot.classList.remove('hidden');
+    $('googleLogin').classList.add('hidden');
+    $('googleLogout').classList.remove('hidden');
+    db = createDb(supabase);
+    renderAll();
     const timer = setTimeout(() => setStatus('Os dados estão demorando para carregar…', true), 10000);
     let gotF = false, gotE = false;
     const done = () => { if (gotF && gotE){ clearTimeout(timer); setStatus(''); } };
-    db.collection('freelas').onSnapshot(snap => {
+    subscriptionCleanups.push(db.collection('freelas').onSnapshot(snap => {
       const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x && typeof x.nome === 'string') m[d.id] = x; });
       state.freelas = m; state.loadedF = true;
       if (!snap.metadata.fromCache){ gotF = true; done(); }
       renderAll();
-    }, err => { clearTimeout(timer); setStatus('Erro ao carregar freelas.', true); });
-    db.collection('escalas').onSnapshot(snap => {
+    }, err => { clearTimeout(timer); setStatus('Erro ao carregar freelas.', true); }));
+    subscriptionCleanups.push(db.collection('escalas').onSnapshot(snap => {
       const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x && typeof x.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.data)) m[d.id] = x; });
       state.escalas = m; state.loadedE = true;
       if (!window.__tallySynced && !snap.metadata.fromCache){ window.__tallySynced = true; setTimeout(() => syncTally(false), 800); }
       if (!snap.metadata.fromCache){ gotE = true; done(); }
       renderAll();
-    }, err => { clearTimeout(timer); setStatus('Erro ao carregar escalas.', true); });
-    db.collection('recusas').onSnapshot(snap => {
+    }, err => { clearTimeout(timer); setStatus('Erro ao carregar escalas.', true); }));
+    subscriptionCleanups.push(db.collection('recusas').onSnapshot(snap => {
       const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x && x.freelaId) m[d.id] = x; });
       state.recusas = m; renderFreelas();
-    }, () => {});
-    db.collection('confirmacoes').onSnapshot(snap => {
+    }, err => setStatus('Erro ao carregar recusas.',true)));
+    subscriptionCleanups.push(db.collection('confirmacoes').onSnapshot(snap => {
       const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x && typeof x.enviadoEm === 'string') m[d.id] = x.enviadoEm; });
       state.confirmacoes = m; if ($('waModal').classList.contains('open')) renderWaList();
-    }, () => {});
-    db.collection('envios').onSnapshot(snap => {
+    }, err => setStatus('Erro ao carregar confirmações.',true)));
+    subscriptionCleanups.push(db.collection('envios').onSnapshot(snap => {
       const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x && typeof x.enviadoEm === 'string') m[d.id] = x; });
       state.envios = m; renderPayments();
-    }, () => {});
+    }, err => setStatus('Erro ao carregar registros de envio.',true)));
+  }
+  $('googleLogin').addEventListener('click', async () => {
+    if (!supabase) return showAuthMessage('Configure as variáveis do Supabase para habilitar o login.',true);
+    const {error} = await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin,queryParams:{access_type:'offline',prompt:'consent'}}});
+    if (error) showAuthMessage('Não foi possível iniciar o login. Tente novamente.',true);
+  });
+  async function signOut(){
+    if (!supabase) return;
+    const {error} = await supabase.auth.signOut();
+    if (error) showAuthMessage('Não foi possível encerrar a sessão.',true);
+  }
+  $('googleLogout').addEventListener('click',signOut);
+  $('logoutBtn').addEventListener('click',signOut);
+  (async function connect(){
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY){
+      showAuthMessage('O login ainda não está configurado. Defina as variáveis do Supabase no ambiente de publicação.',true);
+      return;
+    }
+    supabase = createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+    const {data:{session},error} = await supabase.auth.getSession();
+    if (error){ showAuthMessage('Não foi possível validar a sessão. Atualize a página e tente novamente.',true); return; }
+    try { await startApp(session); }
+    catch(error){ showAuthMessage('Não foi possível validar seu acesso. Confira a configuração do Supabase.',true); console.error(error); }
+    supabase.auth.onAuthStateChange((_event,nextSession) => {
+      setTimeout(() => startApp(nextSession).catch(error => { showAuthMessage('Não foi possível validar seu acesso.',true); console.error(error); }),0);
+    });
   })();
 })();

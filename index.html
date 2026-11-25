@@ -7,13 +7,25 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div class="wrap">
+<main class="auth-screen" id="authScreen">
+  <section class="auth-card">
+    <h1>Freelas <span>Tratto</span></h1>
+    <p class="sub">Entre com uma conta Google autorizada para acessar escalas e dados de pagamento.</p>
+    <button class="btn primary" id="googleLogin" type="button">Entrar com Google</button>
+    <p class="auth-message" id="authMessage" role="status"></p>
+    <button class="btn sm hidden" id="googleLogout" type="button">Sair</button>
+  </section>
+</main>
+<div class="wrap hidden" id="appRoot">
   <header>
     <div>
       <h1>Freelas <span>Tratto</span></h1>
       <div class="sub">Escala, cadastro e pagamentos das segundas-feiras</div>
     </div>
-    <div class="status" id="status">Carregando…</div>
+    <div class="row">
+      <div class="status" id="status">Carregando…</div>
+      <button class="btn sm" id="logoutBtn" type="button">Sair</button>
+    </div>
   </header>
 
   <nav class="tabs" id="tabs">
@@ -324,6 +336,6 @@
 <div class="toast" id="toast"></div>
 <div class="tip" id="tip"></div>
 
-<script src="app.js" defer></script>
+<script type="module" src="/app.js"></script>
 </body>
 </html>
