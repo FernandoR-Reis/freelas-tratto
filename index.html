@@ -10,30 +10,72 @@
 <main class="auth-screen" id="authScreen">
   <section class="auth-card">
     <h1>Freelas <span>Tratto</span></h1>
-    <p class="sub">Entre com uma conta Google autorizada para acessar escalas e dados de pagamento.</p>
-    <button class="btn primary" id="googleLogin" type="button">Entrar com Google</button>
+    <h2 class="auth-title hidden" id="authTitle">Criar nova senha</h2>
+    <p class="sub" id="authIntro">Entre com o e-mail e a senha do seu convite.</p>
+    <form class="auth-form" id="authForm" novalidate>
+      <div class="field" id="authEmailField">
+        <label for="authEmail">E-mail</label>
+        <input id="authEmail" type="email" autocomplete="email" required>
+      </div>
+      <div class="field" id="authPasswordField">
+        <label for="authPassword">Senha</label>
+        <input id="authPassword" type="password" autocomplete="current-password" minlength="8" required>
+      </div>
+      <div class="field hidden" id="authConfirmField">
+        <label for="authConfirm">Confirmar senha</label>
+        <input id="authConfirm" type="password" autocomplete="new-password" minlength="8">
+        <div class="hint">Mínimo de 8 caracteres.</div>
+      </div>
+      <button class="btn primary" id="authSubmit" type="submit">Entrar</button>
+    </form>
+    <button class="linkbtn" id="authForgot" type="button">Esqueci minha senha</button>
+    <button class="linkbtn hidden" id="authBack" type="button">Voltar para o login</button>
     <p class="auth-message" id="authMessage" role="status"></p>
-    <button class="btn sm hidden" id="googleLogout" type="button">Sair</button>
+    <button class="btn sm hidden" id="authLogout" type="button">Sair</button>
   </section>
 </main>
-<div class="wrap hidden" id="appRoot">
-  <header>
-    <div>
-      <h1>Freelas <span>Tratto</span></h1>
-      <div class="sub">Escala, cadastro e pagamentos das segundas-feiras</div>
-    </div>
-    <div class="row">
-      <div class="status" id="status">Carregando…</div>
-      <button class="btn sm" id="logoutBtn" type="button">Sair</button>
-    </div>
-  </header>
-
-  <nav class="tabs" id="tabs">
-    <button data-tab="calendario">Calendário</button>
-    <button data-tab="freelas">Freelas</button>
-    <button data-tab="pagamentos">Pagamentos<span class="badge hidden" id="payBadge"></span></button>
-    <button data-tab="analises">Análises</button>
+<div class="app-shell hidden" id="appRoot">
+<aside class="sidebar" id="sidebar">
+  <div class="sb-brand">
+    <span class="sb-logo" aria-hidden="true">FT</span>
+    <h1 class="sb-label">Freelas <span>Tratto</span></h1>
+    <button class="sb-toggle" id="sbToggle" type="button" title="Minimizar menu" aria-label="Minimizar menu" aria-expanded="true">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M15.5 9.5 13 12l2.5 2.5"/></svg>
+    </button>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Seções">
+    <button data-tab="calendario" title="Calendário">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>
+      <span class="sb-label">Calendário</span>
+    </button>
+    <button data-tab="freelas" title="Freelas">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18.5 14.8c1.7.8 2.8 2.6 3 5.2"/></svg>
+      <span class="sb-label">Freelas</span>
+    </button>
+    <button data-tab="pagamentos" title="Pagamentos">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="13" rx="2.5"/><circle cx="12" cy="12.5" r="2.6"/><path d="M6 9.5v.01M18 15.5v.01"/></svg>
+      <span class="sb-label">Pagamentos</span><span class="badge hidden" id="payBadge"></span>
+    </button>
+    <button data-tab="analises" title="Análises">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5h17"/><path d="M7 16.5v-5M12 16.5V6.5M17 16.5v-8"/></svg>
+      <span class="sb-label">Análises</span>
+    </button>
   </nav>
+  <div class="sb-foot">
+    <button class="sb-item hidden" id="teamBtn" type="button" title="Equipe">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.6-3.6 3.2-5.5 6.5-5.5 1.5 0 2.9.4 4 1.2M19 14v6M16 17h6"/></svg>
+      <span class="sb-label">Equipe</span>
+    </button>
+    <button class="sb-item" id="logoutBtn" type="button" title="Sair">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H14"/><path d="M10.5 12h10M17 8.5l3.5 3.5-3.5 3.5"/></svg>
+      <span class="sb-label">Sair</span>
+    </button>  </div>
+</aside>
+<div class="wrap">
+  <header>
+    <div class="sub">Escala, cadastro e pagamentos das segundas-feiras</div>
+    <div class="status" id="status">Carregando…</div>
+  </header>
 
   <!-- CALENDÁRIO -->
   <section id="view-calendario" class="panel">
@@ -120,70 +162,64 @@
     <div id="anBody"></div>
   </section>
 </div>
+</div>
 
 <!-- Modal escala -->
 <div class="modal-bg" id="shiftModal">
-  <form class="modal" id="shiftForm">
+  <form class="modal wide" id="shiftForm">
     <h2 id="shiftModalTitle">Marcar freela</h2>
     <div id="noFreelaMsg" class="alert hidden">Nenhum freela cadastrado ainda. <a id="goCadastro">Cadastre o primeiro</a>.</div>
-    <div class="field">
-      <label for="sFreela">Pessoa</label>
-      <select id="sFreela" required></select>
-    </div>
-    <div class="field">
-      <label for="sRole">Função combinada</label>
-      <select id="sRole" required></select>
-    </div>
-    <div class="field">
-      <label for="sDate">Dia</label>
-      <input type="date" id="sDate" required>
-    </div>
-    <div class="grid2">
-      <div class="field"><label for="sStart">Entrada</label><select id="sStart" required></select></div>
-      <div class="field"><label for="sEnd">Saída</label><select id="sEnd" required></select></div>
-    </div>
-    <div class="field">
-      <label for="sValue">Valor combinado (R$)</label>
-      <input type="number" id="sValue" min="0" step="0.01" placeholder="pode preencher depois">
-      <div class="hint">Necessário para o e-mail de pagamento.</div>
-    </div>
-    <div class="field hidden" id="sConfField" style="margin-top:10px">
-      <label>Confirmação de presença</label>
-      <div class="seg" id="sConf">
-        <button type="button" data-v="">⏳ Aguardando</button>
-        <button type="button" data-v="sim">✅ Confirmou</button>
-        <button type="button" data-v="nao">❌ Não vai</button>
+    <div class="form-grid">
+      <div class="field"><label for="sFreela">Pessoa</label><select id="sFreela" required></select></div>
+      <div class="field"><label for="sRole">Função combinada</label><select id="sRole" required></select></div>
+      <div class="field"><label for="sDate">Dia</label><input type="date" id="sDate" required></div>
+      <div class="grid2">
+        <div class="field"><label for="sStart">Entrada</label><select id="sStart" required></select></div>
+        <div class="field"><label for="sEnd">Saída</label><select id="sEnd" required></select></div>
       </div>
-      <div class="hint">Use quando a pessoa confirmar por telefone ou mensagem, sem o link.</div>
-    </div>
-    <div class="hint" id="sPayHint"></div>
-    <div class="field" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
-      <label for="sPayMode">Forma de pagamento</label>
-      <select id="sPayMode">
-        <option value="pix">Pix (vai no e-mail da segunda)</option>
-        <option value="caixa">💵 Dinheiro do caixa — valor total</option>
-        <option value="parcial">💵 Dinheiro do caixa — parcial (resto no Pix)</option>
-      </select>
-      <div class="grid2 hidden" id="sCashValWrap" style="margin-top:8px">
-        <div><label for="sCashVal" style="font-size:12px">Valor pago no caixa (R$)</label><input type="number" id="sCashVal" min="0" step="0.01"></div>
-        <div class="hint" id="sCashRest" style="align-self:end;margin-bottom:10px"></div>
-      </div>
-      <div class="hint">O que for pago no caixa entra no total gasto, mas não vai para transferência.</div>
-    </div>
-    <div class="field" id="sOtherWrap">
-      <label class="checkline"><input type="checkbox" id="sOther"> Quer receber no nome de outra pessoa</label>
-    </div>
-    <div id="sOtherFields" class="hidden">
-      <div class="hint" style="margin:-4px 0 10px">Peça ao freela os dados de pagamento da outra pessoa. Vale só para este dia.</div>
-      <div class="field"><label for="sHolder">Nome atrelado à chave</label><input type="text" id="sHolder" autocomplete="off" placeholder="nome completo do titular"></div>
-      <div class="field"><label for="sHolderCpf">CPF de quem recebe</label><input type="text" id="sHolderCpf" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="off"></div>
       <div class="field">
-        <label for="sKeyType">Formato da chave Pix</label>
-        <select id="sKeyType">
-          <option value="CPF">CPF</option><option value="CNPJ">CNPJ</option><option value="Telefone">Telefone</option><option value="E-mail">E-mail</option><option value="Aleatória">Chave aleatória</option>
-        </select>
+        <label for="sValue">Valor combinado (R$)</label>
+        <input type="number" id="sValue" min="0" step="0.01" placeholder="pode preencher depois">
+        <div class="hint">Necessário para o e-mail de pagamento.</div>
       </div>
-      <div class="field"><label for="sKey">Chave Pix</label><input type="text" id="sKey" autocomplete="off"></div>
+      <div class="field">
+        <label for="sPayMode">Forma de pagamento</label>
+        <select id="sPayMode">
+          <option value="pix">Pix (vai no e-mail da segunda)</option>
+          <option value="caixa">💵 Dinheiro do caixa — valor total</option>
+          <option value="parcial">💵 Dinheiro do caixa — parcial (resto no Pix)</option>
+        </select>
+        <div class="hint">Pago no caixa entra no total gasto, mas não vai para transferência.</div>
+      </div>
+      <div class="grid2 span2 hidden" id="sCashValWrap">
+        <div class="field"><label for="sCashVal">Valor pago no caixa (R$)</label><input type="number" id="sCashVal" min="0" step="0.01"></div>
+        <div class="hint" id="sCashRest" style="align-self:center"></div>
+      </div>
+      <div class="field span2 hidden" id="sConfField">
+        <label>Confirmação de presença</label>
+        <div class="seg" id="sConf">
+          <button type="button" data-v="">⏳ Aguardando</button>
+          <button type="button" data-v="sim">✅ Confirmou</button>
+          <button type="button" data-v="nao">❌ Não vai</button>
+        </div>
+        <div class="hint">Use quando a pessoa confirmar por telefone ou mensagem, sem o link.</div>
+      </div>
+      <div class="hint span2" id="sPayHint"></div>
+      <div class="field span2" id="sOtherWrap">
+        <label class="checkline"><input type="checkbox" id="sOther"> Quer receber no nome de outra pessoa</label>
+      </div>
+      <div id="sOtherFields" class="form-grid span2 hidden">
+        <div class="hint span2" style="margin-top:-6px">Peça ao freela os dados de pagamento da outra pessoa. Vale só para este dia.</div>
+        <div class="field"><label for="sHolder">Nome atrelado à chave</label><input type="text" id="sHolder" autocomplete="off" placeholder="nome completo do titular"></div>
+        <div class="field"><label for="sHolderCpf">CPF de quem recebe</label><input type="text" id="sHolderCpf" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="off"></div>
+        <div class="field">
+          <label for="sKeyType">Formato da chave Pix</label>
+          <select id="sKeyType">
+            <option value="CPF">CPF</option><option value="CNPJ">CNPJ</option><option value="Telefone">Telefone</option><option value="E-mail">E-mail</option><option value="Aleatória">Chave aleatória</option>
+          </select>
+        </div>
+        <div class="field"><label for="sKey">Chave Pix</label><input type="text" id="sKey" autocomplete="off"></div>
+      </div>
     </div>
     <div class="actions">
       <button type="submit" class="btn primary" data-act="close">Salvar</button>
@@ -197,43 +233,47 @@
 
 <!-- Modal freela -->
 <div class="modal-bg" id="freelaModal">
-  <form class="modal" id="freelaForm">
+  <form class="modal wide" id="freelaForm">
     <h2 id="freelaModalTitle">Novo freela</h2>
-    <div class="field"><label for="fName">Nome completo</label><input type="text" id="fName" required autocomplete="off"></div>
-    <div class="field"><label for="fRole">Função padrão</label><select id="fRole"><option value="">—</option><option value="Salão">Salão</option><option value="Cozinha">Cozinha</option></select></div>
-    <div class="field"><label for="fNick">Como aparece na escala do WhatsApp</label><input type="text" id="fNick" autocomplete="off" placeholder="ex.: GABI, PRY — se vazio, usa o primeiro nome"></div>
-    <div class="field"><label for="fPhone">Telefone para contato</label><input type="text" id="fPhone" required inputmode="tel" placeholder="(19) 99999-9999" maxlength="15" autocomplete="off"></div>
-    <div class="field"><label for="fCpf">CPF</label><input type="text" id="fCpf" required inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="off"></div>
-    <div class="field">
-      <label for="fKeyType">Formato da chave Pix</label>
-      <select id="fKeyType" required>
-        <option value="CPF">CPF</option>
-        <option value="CNPJ">CNPJ</option>
-        <option value="Telefone">Telefone</option>
-        <option value="E-mail">E-mail</option>
-        <option value="Aleatória">Chave aleatória</option>
-      </select>
-    </div>
-    <div class="field"><label for="fKey">Chave Pix</label><input type="text" id="fKey" required autocomplete="off"></div>
-    <div class="field">
-      <label class="checkline"><input type="checkbox" id="fCash"> 💵 Recebe sempre em dinheiro (caixa)</label>
-      <div class="hint">Já vem marcado como pago no caixa ao marcar essa pessoa. CPF e chave Pix ficam opcionais.</div>
-    </div>
-    <div class="field">
-      <label class="checkline"><input type="checkbox" id="fOther"> Recebe o freela no nome de outra pessoa</label>
-    </div>
-    <div class="field hidden" id="fHolderField">
-      <label for="fHolder">Nome atrelado à chave</label>
-      <input type="text" id="fHolder" placeholder="nome completo do titular da chave" autocomplete="off">
-      <div class="hint">A chave Pix acima deve ser dessa pessoa.</div>
-    </div>
-    <div class="field hidden" id="fHolderCpfField">
-      <label for="fHolderCpf">CPF de quem recebe</label>
-      <input type="text" id="fHolderCpf" class="cpfmask" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="off">
-    </div>
-    <div class="field" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
-      <label class="checkline"><input type="checkbox" id="fActive" checked> Freela ativo</label>
-      <div class="hint">Inativos não aparecem na lista ao marcar um freela, mas o histórico continua guardado.</div>
+    <div class="form-grid">
+      <div class="field"><label for="fName">Nome completo</label><input type="text" id="fName" required autocomplete="off"></div>
+      <div class="field"><label for="fRole">Função padrão</label><select id="fRole"><option value="">—</option><option value="Salão">Salão</option><option value="Cozinha">Cozinha</option></select></div>
+      <div class="field"><label for="fNick">Como aparece na escala do WhatsApp</label><input type="text" id="fNick" autocomplete="off" placeholder="ex.: GABI — se vazio, usa o 1º nome"></div>
+      <div class="field"><label for="fPhone">Telefone para contato</label><input type="text" id="fPhone" required inputmode="tel" placeholder="(19) 99999-9999" maxlength="15" autocomplete="off"></div>
+      <div class="field"><label for="fCpf">CPF</label><input type="text" id="fCpf" required inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="off"></div>
+      <div class="grid2">
+        <div class="field">
+          <label for="fKeyType">Formato do Pix</label>
+          <select id="fKeyType" required>
+            <option value="CPF">CPF</option>
+            <option value="CNPJ">CNPJ</option>
+            <option value="Telefone">Telefone</option>
+            <option value="E-mail">E-mail</option>
+            <option value="Aleatória">Chave aleatória</option>
+          </select>
+        </div>
+        <div class="field"><label for="fKey">Chave Pix</label><input type="text" id="fKey" required autocomplete="off"></div>
+      </div>
+      <div class="field">
+        <label class="checkline"><input type="checkbox" id="fCash"> 💵 Recebe sempre em dinheiro (caixa)</label>
+        <div class="hint">Já vem marcado como pago no caixa. CPF e chave Pix ficam opcionais.</div>
+      </div>
+      <div class="field">
+        <label class="checkline"><input type="checkbox" id="fOther"> Recebe no nome de outra pessoa</label>
+      </div>
+      <div class="field hidden" id="fHolderField">
+        <label for="fHolder">Nome atrelado à chave</label>
+        <input type="text" id="fHolder" placeholder="nome completo do titular da chave" autocomplete="off">
+        <div class="hint">A chave Pix acima deve ser dessa pessoa.</div>
+      </div>
+      <div class="field hidden" id="fHolderCpfField">
+        <label for="fHolderCpf">CPF de quem recebe</label>
+        <input type="text" id="fHolderCpf" class="cpfmask" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="off">
+      </div>
+      <div class="field span2 sep">
+        <label class="checkline"><input type="checkbox" id="fActive" checked> Freela ativo</label>
+        <div class="hint">Inativos não aparecem na lista ao marcar um freela, mas o histórico continua guardado.</div>
+      </div>
     </div>
     <div class="actions">
       <button type="submit" class="btn primary">Salvar</button>
@@ -255,7 +295,7 @@
 <div class="modal-bg" id="waGroupModal">
   <div class="modal" style="max-width:480px">
     <h2 id="wgTitle">Escala da semana</h2>
-    <textarea id="wgText" rows="18" readonly style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;resize:vertical"></textarea>
+    <textarea id="wgText" rows="14" readonly style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;resize:vertical"></textarea>
     <div class="hint">Os *asteriscos* e _sublinhados_ viram negrito e itálico no WhatsApp. Faltas não entram.</div>
     <div class="actions">
       <button type="button" class="btn primary" id="wgCopy">Copiar</button>
@@ -266,13 +306,32 @@
   </div>
 </div>
 
+<!-- Modal equipe (admin) -->
+<div class="modal-bg" id="teamModal">
+  <div class="modal fit" style="max-width:520px">
+    <h2>Equipe</h2>
+    <p class="sub">Quem você convidar recebe um e-mail para criar a senha.</p>
+    <form id="teamInviteForm" class="team-invite" novalidate>
+      <input type="text" id="teamName" placeholder="Nome" maxlength="120" aria-label="Nome">
+      <input type="email" id="teamEmail" placeholder="email@exemplo.com" aria-label="E-mail" required>
+      <button type="submit" class="btn primary" id="teamInviteBtn">Convidar</button>
+    </form>
+    <p class="auth-message" id="teamMessage" role="status"></p>
+    <div id="teamList" class="team-list list-scroll"></div>
+    <div class="actions">
+      <div class="spacer"></div>
+      <button type="button" class="btn" data-close>Fechar</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal substituir -->
 <div class="modal-bg" id="repModal">
-  <div class="modal" style="max-width:440px">
+  <div class="modal fit" style="max-width:440px">
     <h2>Substituir freela</h2>
     <div id="repInfo" class="alert" style="background:var(--red-bg);color:var(--fg)"></div>
     <div class="field"><label for="repSearch">Marcar outra pessoa no lugar</label><input type="search" id="repSearch" placeholder="buscar nome…"></div>
-    <div id="repList" style="display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto"></div>
+    <div id="repList" class="list-scroll" style="display:flex;flex-direction:column;gap:6px"></div>
     <div class="actions">
       <button type="button" class="btn primary" id="repSave" disabled>Substituir</button>
       <button type="button" class="btn" id="repEdit">Editar escala</button>
@@ -297,7 +356,7 @@
 
 <!-- Modal marcar vários -->
 <div class="modal-bg" id="bulkModal">
-  <form class="modal" id="bulkForm" style="max-width:640px">
+  <form class="modal fit" id="bulkForm" style="max-width:640px">
     <h2>Marcar vários freelas</h2>
     <div class="row" style="gap:8px">
       <div class="field" style="margin:0;flex:0 0 170px"><label for="bDate">Dia</label><input type="date" id="bDate" required></div>
@@ -311,7 +370,7 @@
       <div><label>Valor</label><input type="number" id="bAllVal" min="0" step="0.01"></div>
       <button type="button" class="btn sm" id="bApply">Aplicar aos marcados</button>
     </div>
-    <div class="bulk-list" id="bList"></div>
+    <div class="bulk-list list-scroll" id="bList"></div>
     <div class="actions">
       <button type="submit" class="btn primary" id="bSave">Marcar 0 freelas</button>
       <button type="button" class="btn" data-close>Cancelar</button>
@@ -321,11 +380,11 @@
 
 <!-- Modal WhatsApp -->
 <div class="modal-bg" id="waModal">
-  <div class="modal" style="max-width:560px">
+  <div class="modal fit" style="max-width:560px">
     <h2 id="waTitle">Confirmações da semana</h2>
     <div class="sub" id="waSub" style="margin:-8px 0 8px"></div>
     <div style="margin-bottom:10px"><button type="button" class="btn sm" id="waRefresh">↻ Atualizar respostas</button></div>
-    <div id="waList" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto"></div>
+    <div id="waList" class="list-scroll" style="display:flex;flex-direction:column;gap:8px"></div>
     <div class="actions">
       <div class="spacer"></div>
       <button type="button" class="btn" data-close>Fechar</button>

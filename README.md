@@ -1,36 +1,42 @@
 # Freelas Tratto
 
-Aplicação estática para organizar escalas, freelas e pagamentos. O acesso aos dados exige login Google autorizado.
+Aplicação estática para organizar escalas, freelas e pagamentos. O acesso exige conta (e-mail e senha) aprovada por um administrador.
 
 ## Integrações
 
-- **Supabase:** login, banco PostgreSQL, políticas RLS e atualizações em tempo real.
-- **Gmail:** envio de e-mails por uma função server-side; o navegador nunca recebe o refresh token.
+- **Supabase:** contas, banco PostgreSQL, políticas RLS e atualizações em tempo real.
+- **Brevo:** envio de e-mails (pagamentos, análises e pedidos de acesso) por funções server-side.
 - **Tally:** leitura autenticada das respostas pela API oficial, sem expor a chave no navegador.
+
+## Acesso
+
+O acesso é só por convite:
+
+1. O administrador clica em **Equipe** no app, informa nome e e-mail e clica em **Convidar**.
+2. A pessoa recebe um e-mail (enviado pelo Supabase via SMTP do Brevo) com o link **Criar minha senha**.
+3. Ela cria a senha e já entra no app. Depois, entra com e-mail e senha; **Esqueci minha senha** envia um link para criar outra.
+
+Na tela **Equipe** o administrador também reenvia convites pendentes e remove pessoas (a conta é apagada). O cadastro público está desligado.
+
+Para tornar outra conta administradora:
+
+```sql
+update public.tratto_access_requests set role = 'admin' where email = 'pessoa@exemplo.com';
+```
 
 ## Configuração do Supabase
 
-1. Crie ou selecione um projeto Supabase e execute [`supabase/migrations/0001_tratto_integrations.sql`](./supabase/migrations/0001_tratto_integrations.sql) no SQL Editor.
-2. Em **Authentication → Providers → Google**, habilite o provedor. Configure no Google Cloud OAuth o callback exibido pelo Supabase (`https://<project-ref>.supabase.co/auth/v1/callback`).
-3. Em **Authentication → URL Configuration**, adicione `https://freelas-tratto.vercel.app` às URLs de redirecionamento.
-4. Autorize apenas as contas da equipe, substituindo pelos endereços Google exatos:
+1. Aplique as migrations de [`supabase/migrations`](./supabase/migrations) (`supabase db push`).
+2. As configurações de Auth estão em [`supabase/config.toml`](./supabase/config.toml): cadastro público desligado (só convites), SMTP do Brevo (`BREVO_SMTP_LOGIN`, `BREVO_SMTP_KEY`, `EMAIL_FROM`), templates de convite e recuperação em [`supabase/templates`](./supabase/templates), senha mínima de 8 caracteres. Publique com `supabase config push`.
+3. Configure no Vercel, como secretas: `SUPABASE_SERVICE_ROLE_KEY` e `APP_URL` (usada no link do convite).
 
-   ```sql
-   insert into public.tratto_allowed_users (email)
-   values ('conta-autorizada@exemplo.com')
-   on conflict (email) do nothing;
-   ```
+## Configuração do e-mail (Brevo)
 
-   Cada conta autorizada pode ler os mesmos dados da equipe. A tabela de autorização não é legível pelo navegador, e o banco nega acesso a contas não listadas.
+O envio usa a API transacional do **Brevo**. Crie uma API key em <https://app.brevo.com/settings/keys/api> e valide o remetente em **Senders, Domains & Dedicated IPs**. Configure como variáveis **server-side** (secretas) no Vercel:
 
-## Configuração do Gmail
-
-Crie credenciais OAuth no Google Cloud, habilite a Gmail API e gere um refresh token para a conta que enviará os e-mails, autorizando o escopo `https://www.googleapis.com/auth/gmail.send`. Use um cliente OAuth próprio ao gerar o refresh token. Configure as credenciais abaixo como variáveis **server-side** no Vercel:
-
-- `GOOGLE_CLIENT_ID`
-- `GOOGLE_CLIENT_SECRET`
-- `GMAIL_REFRESH_TOKEN`
-- `GMAIL_SENDER_EMAIL`
+- `BREVO_API_KEY` — a chave `xkeysib-...`
+- `EMAIL_FROM` — endereço remetente validado no Brevo
+- `EMAIL_FROM_NAME` — opcional, padrão `Freelas Tratto`
 
 O endpoint escolhe os destinatários fixos do aplicativo de acordo com o tipo de mensagem; endereços não podem ser enviados livremente pelo navegador.
 
@@ -39,7 +45,7 @@ O endpoint escolhe os destinatários fixos do aplicativo de acordo com o tipo de
 Crie uma API key no Tally e configure no Vercel:
 
 - `TALLY_API_KEY` (secreta, apenas no servidor)
-- `TALLY_FORM_ID` (opcional; padrão `rDaPoN`)
+- `TALLY_FORM_ID` (opcional; padrão `o9Ga4M`)
 
 O refresh manual busca até cinco páginas de 500 respostas concluídas, a partir dos últimos 45 dias.
 

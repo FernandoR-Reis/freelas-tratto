@@ -13,7 +13,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Período ou página inválidos.' });
   }
 
-  const formId = process.env.TALLY_FORM_ID || 'rDaPoN';
+  const formId = process.env.TALLY_FORM_ID || 'o9Ga4M';
   const params = new URLSearchParams({
     limit: '500',
     page: String(page),

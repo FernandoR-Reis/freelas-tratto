@@ -143,10 +143,22 @@ import { createClient } from '@supabase/supabase-js';
       $('view-'+t).classList.toggle('hidden', t !== name);
       document.querySelector('[data-tab="'+t+'"]').classList.toggle('on', t === name);
     });
-    if (location.hash !== '#'+name) history.replaceState(null, '', '#'+name);
+    // Invite / password-reset links carry the session in the hash; leave it for Supabase to read.
+    const authHash = /(access_token|error_code|error_description)=/.test(location.hash);
+    if (!authHash && location.hash !== '#'+name) history.replaceState(null, '', '#'+name);
   }
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); });
   window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+  // barra lateral minimizável; a escolha fica salva neste navegador
+  function setSidebarMini(mini){
+    $('sidebar').classList.toggle('mini', mini);
+    const t = $('sbToggle'); t.title = mini ? 'Expandir menu' : 'Minimizar menu'; t.setAttribute('aria-expanded', String(!mini));
+    try { localStorage.setItem('tratto.sidebarMini', mini ? '1' : '0'); } catch(e){}
+  }
+  let sidebarMini = false;
+  try { sidebarMini = localStorage.getItem('tratto.sidebarMini') === '1'; } catch(e){}
+  setSidebarMini(sidebarMini);
+  $('sbToggle').addEventListener('click', () => setSidebarMini(!$('sidebar').classList.contains('mini')));
 
   // ---------- calendar ----------
   function renderCalendar(){
@@ -1106,13 +1118,26 @@ import { createClient } from '@supabase/supabase-js';
   }
   // confirmação individual por WhatsApp
   const waHora = t => { if (!t) return ''; const [hh, mm] = t.split(':'); return mm === '00' ? hh + 'h' : hh + 'h' + mm; };
-  const TALLY_FORM = 'rDaPoN';
+  const TALLY_FORM = 'o9Ga4M';
   function dayLabel(s){ const d = parse(s.data); return DIA[d.getDay()] + ', ' + fmtDM(d) + ' – ' + (s.funcao || '') + ', das ' + waHora(s.inicio) + ' às ' + waHora(s.fim); }
   // um link por pessoa com até 7 dias (e1..e7 = escala, d1..d7 = texto do dia)
   function confirmLink(shifts, nome){
     const q = new URLSearchParams(); q.set('nome', nome || '');
     shifts.slice(0, 7).forEach((s, i) => { q.set('e' + (i + 1), s.id); q.set('d' + (i + 1), dayLabel(s)); });
     return 'https://tally.so/r/' + TALLY_FORM + '?' + q.toString().replace(/\+/g, '%20');
+  }
+  // link curto (/c/<código>) que redireciona para o Tally; um código fixo por pessoa e semana
+  function shortCode(key){
+    let a = 0x811c9dc5, b = 0x01000193;
+    for (let i = 0; i < key.length; i++){ const c = key.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519); }
+    return ((a >>> 0).toString(36) + (b >>> 0).toString(36)).slice(0, 10);
+  }
+  // o WhatsApp só transforma em link endereços com domínio (localhost fica como texto)
+  const LINK_ORIGIN = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'https://freelas-tratto.vercel.app' : location.origin;
+  const shortUrl = code => LINK_ORIGIN + '/c/' + code;
+  async function saveShortLink(code, url){
+    try { if (db) await db.collection('links').doc(code).set({ url, criadoEm: new Date().toISOString() }); }
+    catch(e){ toast('Não foi possível salvar o link curto. Tente de novo.'); }
   }
   // ---- respostas do Tally ----
   let tallyLast = null, tallyBusy = false;
@@ -1206,12 +1231,12 @@ import { createClient } from '@supabase/supabase-js';
     if (s.confirmacao === 'nao') return h('span', {class:'pill bad', title:'Não vai' + man}, short ? 'não vai' : '❌ não vai');
     return null;
   }
-  function confirmMsg(f, shifts){
+  function confirmMsg(f, shifts, link){
     const nomeCap = nameSurname(f.nome);
     const linhas = shifts.map(s => '• *' + DIA[parse(s.data).getDay()] + ' (' + fmtDM(parse(s.data)) + ')* – ' + (s.funcao || '') + ', das ' + waHora(s.inicio) + ' às ' + waHora(s.fim));
     return 'Oi' + (nomeCap ? ', ' + nomeCap : '') + '! Tudo bem? Aqui é a Equipe Tratto 😊\n\n' +
       'Você está na escala ' + (shifts.length > 1 ? 'nestes dias' : 'neste dia') + ':\n' + linhas.join('\n') +
-      '\n\nConfirme ' + (shifts.length > 1 ? 'cada dia ' : '') + 'aqui, leva 10 segundos 🙏\n👉 ' + confirmLink(shifts, nomeCap);
+      '\n\nConfirme ' + (shifts.length > 1 ? 'cada dia ' : '') + 'aqui, leva 10 segundos 🙏\n👉 ' + link;
   }
   function waWeekStart(){ return calMode === 'semana' ? viewWeek : mondayOf(today.getMonth() === viewMonth.getMonth() && today.getFullYear() === viewMonth.getFullYear() ? today : viewMonth); }
   function renderWaList(){
@@ -1230,17 +1255,18 @@ import { createClient } from '@supabase/supabase-js';
       const f = state.freelas[id] || { nome: 'Freela removido' };
       const sh = by[id];
       const phone = phoneDigits(f.telefone || (f.tipoChave === 'Telefone' ? f.chave : ''));
-      const msg = confirmMsg(f, sh);
+      const code = shortCode(wk + '_' + id), tallyUrl = confirmLink(sh, nameSurname(f.nome));
+      const msg = confirmMsg(f, sh, shortUrl(code));
       const sent = state.confirmacoes[wk + '_' + id];
       const act = h('div', {class:'act'});
       if (phone.length >= 10){
-        const link = h('a', {class:'btn sm wa', href: 'https://wa.me/55' + phone + '?text=' + encodeURIComponent(msg), target:'_blank', rel:'noopener'}, sent ? 'Enviar de novo' : 'Enviar no WhatsApp');
-        link.addEventListener('click', () => markConfirmSent(wk, id));
+        const link = h('a', {class:'btn sm wa', href: 'https://api.whatsapp.com/send?phone=55' + phone + '&text=' + encodeURIComponent(msg), target:'_blank', rel:'noopener'}, sent ? 'Enviar de novo' : 'Enviar no WhatsApp');
+        link.addEventListener('click', () => { saveShortLink(code, tallyUrl); markConfirmSent(wk, id); });
         act.append(link);
       } else {
         act.append(h('button', {type:'button', class:'btn sm', onclick: () => { closeModal('waModal'); if (state.freelas[id]) openFreela(id); }}, 'Cadastrar telefone'));
       }
-      act.append(h('button', {type:'button', class:'btn sm', onclick: () => copy(msg, 'Mensagem copiada')}, 'Copiar texto'));
+      act.append(h('button', {type:'button', class:'btn sm', onclick: () => { saveShortLink(code, tallyUrl); copy(msg, 'Mensagem copiada'); }}, 'Copiar texto'));
       list.append(h('div', {class:'wa-row' + (sent ? ' sent' : '')},
         h('div', {class:'nm'}, f.nome, sent ? h('span', {class:'pill ok', style:'margin-left:8px'}, '✓ enviada ' + new Date(sent).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})) : null),
         h('div', {class:'ds'}, sh.map(s => [DIA[parse(s.data).getDay()] + ' ' + fmtDM(parse(s.data)) + ' (' + (s.funcao || '—') + ', ' + timeRange(s) + ') ', confirmPill(s) || h('span', {class:'pill pend'}, '⏳ aguardando'), '  ']).flat(), (phone.length >= 10 ? ' · ' + phoneFmt(phone) : ' · sem telefone')),
@@ -1260,7 +1286,7 @@ import { createClient } from '@supabase/supabase-js';
     const ws = waWeekStart(), txt = buildWhatsApp(ws);
     $('wgTitle').textContent = 'Escala de ' + fmtDM(ws) + ' a ' + fmtDM(addDays(ws, 6));
     $('wgText').value = txt;
-    $('wgOpen').href = 'https://wa.me/?text=' + encodeURIComponent(txt);
+    $('wgOpen').href = 'https://api.whatsapp.com/send?text=' + encodeURIComponent(txt);
     openModal('waGroupModal');
   };
   $('wgCopy').onclick = async () => {
@@ -1521,7 +1547,7 @@ import { createClient } from '@supabase/supabase-js';
     }
     return response.json();
   }
-  const COLLECTIONS = ['freelas','escalas','recusas','confirmacoes','envios'];
+  const COLLECTIONS = ['freelas','escalas','recusas','confirmacoes','envios','links'];
   function createDb(client){
     return {
       collection(name){
@@ -1571,9 +1597,53 @@ import { createClient } from '@supabase/supabase-js';
     };
   }
   const authScreen = $('authScreen'), appRoot = $('appRoot'), authMessage = $('authMessage');
-  function showAuthMessage(message, isError){
+  function showAuthMessage(message, isError, isOk){
     authMessage.textContent = message || '';
     authMessage.classList.toggle('err', !!isError);
+    authMessage.classList.toggle('ok', !!isOk);
+  }
+  // Links from the invite / password-recovery e-mails land here with the session in the URL hash.
+  const urlHash = new URLSearchParams(location.hash.slice(1));
+  const linkType = urlHash.get('type');
+  let needsPassword = linkType === 'invite' || linkType === 'recovery';
+  const linkError = urlHash.get('error_code') || urlHash.get('error');
+  let authMode = 'login';
+  function setAuthMode(mode){
+    authMode = mode;
+    const login = mode === 'login', forgot = mode === 'forgot', setpw = mode === 'setpw';
+    $('authEmailField').classList.toggle('hidden', setpw);
+    $('authPasswordField').classList.toggle('hidden', forgot);
+    $('authConfirmField').classList.toggle('hidden', !setpw);
+    $('authPasswordField').querySelector('label').textContent = setpw ? 'Nova senha' : 'Senha';
+    $('authPassword').setAttribute('autocomplete', setpw ? 'new-password' : 'current-password');
+    $('authForgot').classList.toggle('hidden', !login);
+    $('authBack').classList.toggle('hidden', !forgot);
+    $('authSubmit').textContent = login ? 'Entrar' : forgot ? 'Enviar link' : 'Salvar senha';
+    $('authTitle').classList.toggle('hidden', login);
+    $('authTitle').textContent = forgot ? 'Recuperar senha' : linkType === 'invite' ? 'Criar sua senha' : 'Criar nova senha';
+    $('authIntro').textContent = login ? 'Entre com o e-mail e a senha do seu convite.'
+      : forgot ? 'Informe seu e-mail para receber um link de nova senha.'
+      : linkType === 'invite' ? 'Bem-vindo! Defina a senha que você vai usar para entrar no Freelas Tratto.'
+      : 'Digite a nova senha duas vezes para confirmar.';
+    $('authPassword').value = ''; $('authConfirm').value = '';
+    showAuthMessage('');
+  }
+  // Signed out: show the form. Signed in without access: hide it and offer "Sair".
+  function showAuthForm(visible){
+    $('authForm').classList.toggle('hidden', !visible);
+    $('authIntro').classList.toggle('hidden', !visible);
+    if (!visible){ $('authForgot').classList.add('hidden'); $('authBack').classList.add('hidden'); $('authTitle').classList.add('hidden'); }
+    else {
+      $('authForgot').classList.toggle('hidden', authMode !== 'login');
+      $('authBack').classList.toggle('hidden', authMode !== 'forgot');
+      $('authTitle').classList.toggle('hidden', authMode === 'login');
+    }
+    $('authLogout').classList.toggle('hidden', visible);
+  }
+  function showAuthScreen(){
+    appRoot.classList.add('hidden');
+    authScreen.classList.remove('hidden');
+    closeModal('teamModal');
   }
   let activeUserId = null, subscriptionCleanups = [];
   let pendingUserId = null;
@@ -1593,11 +1663,19 @@ import { createClient } from '@supabase/supabase-js';
       pendingUserId = null;
       db = null;
       clearUserData();
-      appRoot.classList.add('hidden');
-      authScreen.classList.remove('hidden');
-      $('googleLogin').classList.remove('hidden');
-      $('googleLogout').classList.add('hidden');
-      showAuthMessage('Entre com sua conta Google para continuar.');
+      $('teamBtn').classList.add('hidden');
+      showAuthScreen();
+      if (authMode === 'setpw') setAuthMode('login');
+      showAuthForm(true);
+      return;
+    }
+    if (needsPassword){
+      clearSubscriptions();
+      activeUserId = null;
+      db = null;
+      showAuthScreen();
+      if (authMode !== 'setpw') setAuthMode('setpw');
+      showAuthForm(true);
       return;
     }
     if (session.user.id === activeUserId && db) return;
@@ -1606,25 +1684,25 @@ import { createClient } from '@supabase/supabase-js';
     activeUserId = null;
     db = null;
     pendingUserId = session.user.id;
-    const {data:allowed,error} = await supabase.rpc('is_tratto_allowed');
+    const [{data:allowed,error}, {data:isAdmin}] = await Promise.all([
+      supabase.rpc('is_tratto_allowed'),
+      supabase.rpc('is_tratto_admin')
+    ]);
     if (pendingUserId !== session.user.id) return;
     pendingUserId = null;
     if (error) throw error;
     if (!allowed){
       clearUserData();
-      appRoot.classList.add('hidden');
-      authScreen.classList.remove('hidden');
-      $('googleLogin').classList.add('hidden');
-      $('googleLogout').classList.remove('hidden');
-      showAuthMessage('Esta conta ainda não tem acesso. Peça ao administrador para autorizá-la.',true);
+      showAuthScreen();
+      showAuthForm(false);
+      showAuthMessage('Esta conta não tem acesso. Peça um convite ao administrador.',true);
       return;
     }
     activeUserId = session.user.id;
-    senderName = session.user.user_metadata.full_name || session.user.email || senderName;
+    senderName = session.user.user_metadata.name || session.user.user_metadata.full_name || session.user.email || senderName;
+    $('teamBtn').classList.toggle('hidden', !isAdmin);
     authScreen.classList.add('hidden');
     appRoot.classList.remove('hidden');
-    $('googleLogin').classList.add('hidden');
-    $('googleLogout').classList.remove('hidden');
     db = createDb(supabase);
     renderAll();
     const timer = setTimeout(() => setStatus('Os dados estão demorando para carregar…', true), 10000);
@@ -1656,19 +1734,129 @@ import { createClient } from '@supabase/supabase-js';
       state.envios = m; renderPayments();
     }, err => setStatus('Erro ao carregar registros de envio.',true)));
   }
-  $('googleLogin').addEventListener('click', async () => {
-    if (!supabase) return showAuthMessage('Configure as variáveis do Supabase para habilitar o login.',true);
-    const {error} = await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin,queryParams:{access_type:'offline',prompt:'consent'}}});
-    if (error) showAuthMessage('Não foi possível iniciar o login. Tente novamente.',true);
+  function authErrorMessage(error){
+    const msg = (error && error.message) || '';
+    if (/invalid login credentials/i.test(msg)) return 'E-mail ou senha incorretos.';
+    if (/different from the old/i.test(msg)) return 'A nova senha precisa ser diferente da anterior.';
+    if (/password/i.test(msg) && /(least|short|weak)/i.test(msg)) return 'A senha precisa ter pelo menos 8 caracteres.';
+    if (/rate limit|too many|security purposes/i.test(msg)) return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
+    return 'Não foi possível concluir. Tente novamente.';
+  }
+  $('authForgot').addEventListener('click', () => setAuthMode('forgot'));
+  $('authBack').addEventListener('click', () => setAuthMode('login'));
+  $('authForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!supabase) return showAuthMessage('O login ainda não está configurado.',true);
+    const email = $('authEmail').value.trim().toLowerCase();
+    const password = $('authPassword').value;
+    if (authMode !== 'setpw' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showAuthMessage('Informe um e-mail válido.',true);
+    if (authMode !== 'forgot' && password.length < 8) return showAuthMessage('A senha precisa ter pelo menos 8 caracteres.',true);
+    if (authMode === 'setpw' && password !== $('authConfirm').value) return showAuthMessage('As senhas não conferem.',true);
+    const btn = $('authSubmit');
+    btn.disabled = true;
+    try {
+      if (authMode === 'forgot'){
+        showAuthMessage('Enviando…');
+        const {error} = await supabase.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin});
+        if (error) throw error;
+        showAuthMessage('Se este e-mail tiver acesso, você vai receber um link para criar uma nova senha.',false,true);
+      } else if (authMode === 'setpw'){
+        showAuthMessage('Salvando…');
+        const {error} = await supabase.auth.updateUser({password});
+        if (error) throw error;
+        needsPassword = false;
+        history.replaceState(null,'',location.pathname + location.search);
+        setAuthMode('login');
+        const {data:{session}} = await supabase.auth.getSession();
+        await startApp(session);
+      } else {
+        showAuthMessage('Entrando…');
+        const {error} = await supabase.auth.signInWithPassword({email,password});
+        if (error) throw error;
+        $('authPassword').value = '';
+      }
+    } catch(err){
+      showAuthMessage(authErrorMessage(err),true);
+    } finally {
+      btn.disabled = false;
+    }
   });
   async function signOut(){
     if (!supabase) return;
+    needsPassword = false;
     const {error} = await supabase.auth.signOut();
     if (error) showAuthMessage('Não foi possível encerrar a sessão.',true);
   }
-  $('googleLogout').addEventListener('click',signOut);
+  $('authLogout').addEventListener('click',signOut);
   $('logoutBtn').addEventListener('click',signOut);
+
+  // ---------- equipe (só admin) ----------
+  function teamMessage(message, isError, isOk){
+    const el = $('teamMessage');
+    el.textContent = message || '';
+    el.classList.toggle('err', !!isError); el.classList.toggle('ok', !!isOk);
+  }
+  async function teamCall(body){
+    const response = await fetch('/api/team', {
+      method:'POST',
+      headers:{'Content-Type':'application/json', 'Authorization':'Bearer ' + await currentAccessToken()},
+      body:JSON.stringify(body)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Não foi possível concluir a ação.');
+    if (result.members) renderTeam(result.members);
+    return result;
+  }
+  function renderTeam(members){
+    $('teamList').innerHTML = members.map(m => {
+      const tag = m.role === 'admin' ? '<span class="tag admin">Admin</span>'
+        : m.state === 'invited' ? '<span class="tag invited">Convite pendente</span>' : '<span class="tag">Ativo</span>';
+      const actions = m.role === 'admin' || m.userId === activeUserId ? '' :
+        (m.state === 'invited' ? `<button type="button" class="btn sm" data-resend="${esc(m.userId)}">Reenviar</button>` : '') +
+        `<button type="button" class="btn sm danger" data-remove="${esc(m.userId)}" data-email="${esc(m.email)}">Remover</button>`;
+      return `<div class="team-row"><div class="who"><b>${esc(m.name || m.email)}</b><span>${esc(m.email)}</span></div>${tag}${actions}</div>`;
+    }).join('') || '<p class="sub">Ninguém na equipe ainda.</p>';
+  }
+  $('teamBtn').addEventListener('click', async () => {
+    openModal('teamModal');
+    teamMessage('Carregando…');
+    try { await teamCall({action:'list'}); teamMessage(''); }
+    catch(err){ teamMessage(err.message,true); }
+  });
+  $('teamInviteForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const email = $('teamEmail').value.trim().toLowerCase();
+    const name = $('teamName').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return teamMessage('Informe um e-mail válido.',true);
+    const btn = $('teamInviteBtn'); btn.disabled = true;
+    teamMessage('Enviando convite…');
+    try {
+      const result = await teamCall({action:'invite', email, name});
+      $('teamEmail').value = ''; $('teamName').value = '';
+      teamMessage(result.message,false,true);
+    } catch(err){ teamMessage(err.message,true); }
+    finally { btn.disabled = false; }
+  });
+  $('teamList').addEventListener('click', async e => {
+    const resend = e.target.closest('[data-resend]'), remove = e.target.closest('[data-remove]');
+    if (!resend && !remove) return;
+    if (remove && !confirm('Remover o acesso de ' + remove.dataset.email + '? A conta será apagada.')) return;
+    const btn = resend || remove; btn.disabled = true;
+    teamMessage(resend ? 'Reenviando convite…' : 'Removendo…');
+    try {
+      const result = await teamCall(resend ? {action:'resend', userId:resend.dataset.resend} : {action:'remove', userId:remove.dataset.remove});
+      teamMessage(result.message,false,true);
+    } catch(err){ teamMessage(err.message,true); btn.disabled = false; }
+  });
+
   (async function connect(){
+    setAuthMode(needsPassword ? 'setpw' : 'login');
+    if (linkError){
+      history.replaceState(null,'',location.pathname + location.search);
+      showAuthMessage(/expired|invalid/i.test((urlHash.get('error_code') || '') + ' ' + (urlHash.get('error_description') || ''))
+        ? 'Este link expirou ou já foi usado. Use "Esqueci minha senha" ou peça um novo convite.'
+        : 'Não foi possível abrir o link. Tente de novo.', true);
+    }
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY){
       showAuthMessage('O login ainda não está configurado. Defina as variáveis do Supabase no ambiente de publicação.',true);
       return;
@@ -1678,7 +1866,8 @@ import { createClient } from '@supabase/supabase-js';
     if (error){ showAuthMessage('Não foi possível validar a sessão. Atualize a página e tente novamente.',true); return; }
     try { await startApp(session); }
     catch(error){ showAuthMessage('Não foi possível validar seu acesso. Confira a configuração do Supabase.',true); console.error(error); }
-    supabase.auth.onAuthStateChange((_event,nextSession) => {
+    supabase.auth.onAuthStateChange((event,nextSession) => {
+      if (event === 'PASSWORD_RECOVERY') needsPassword = true;
       setTimeout(() => startApp(nextSession).catch(error => { showAuthMessage('Não foi possível validar seu acesso.',true); console.error(error); }),0);
     });
   })();
