@@ -10,7 +10,9 @@ import { createClient } from '@supabase/supabase-js';
   const state = { freelas: {}, escalas: {}, envios: {}, confirmacoes: {}, recusas: {}, loadedF:false, loadedE:false };
   let db = null;
   let supabase = null;
-  let senderName = 'Equipe Tratto'; // nome de quem está usando a página (assinatura dos e-mails)
+  // empresa aberta agora; cada empresa só enxerga os próprios dados
+  let companyId = null, companyName = '', companies = [], isCompanyAdmin = false;
+  let senderName = 'Equipe'; // nome de quem está usando a página (assinatura dos e-mails)
   const today = new Date(); today.setHours(0,0,0,0);
   let calMode = 'semana';
   try { const m = localStorage.getItem('freelas-tratto-mode'); if (m === 'mes' || m === 'semana') calMode = m; } catch(e){}
@@ -709,9 +711,9 @@ import { createClient } from '@supabase/supabase-js';
     const geral = total + cashTotal;
     const people = new Set(lines.map(L => L.freelaId).concat(cash.map(g => g.freelaId))).size;
     const turnos = new Set(lines.flatMap(L => L.shifts.map(x => x.id)).concat(cash.flatMap(g => g.shifts.map(x => x.id)))).size;
-    const subject = 'Pagamento freelas Tratto – segunda ' + fmtDM(m);
+    const subject = 'Pagamento freelas ' + companyName + ' – segunda ' + fmtDM(m);
     const intro = 'Olá, Tati, tudo bem?';
-    const line = 'Seguem os pagamentos de freelas da Tratto referentes aos dias ' + fmtDM(startD) + ' a ' + fmtDM(endD) + ', para pagamento na segunda-feira, ' + fmtDM(m) + '.';
+    const line = 'Seguem os pagamentos de freelas da ' + companyName + ' referentes aos dias ' + fmtDM(startD) + ' a ' + fmtDM(endD) + ', para pagamento na segunda-feira, ' + fmtDM(m) + '.';
     const cols = ['Nome completo','CPF','Chave Pix','Diárias','Valor'];
     const th = 'style="border:1px solid #cfcfcf;padding:6px 10px;background:#f2f2f2;text-align:left;font-weight:bold"';
     const td = 'style="border:1px solid #cfcfcf;padding:6px 10px;text-align:left"';
@@ -828,7 +830,7 @@ import { createClient } from '@supabase/supabase-js';
         h('dt', null, 'Assunto'), h('dd', null, mail.subject)),
       h('div', {class:'email-body'},
         h('p', {style:'margin-top:0'}, 'Olá, Tati, tudo bem?'),
-        h('p', null, 'Seguem os pagamentos de freelas da Tratto referentes aos dias ' + fmtDM(startD) + ' a ' + fmtDM(endD) + ', para pagamento na segunda-feira, ' + fmtDM(m) + '.'),
+        h('p', null, 'Seguem os pagamentos de freelas da ' + companyName + ' referentes aos dias ' + fmtDM(startD) + ' a ' + fmtDM(endD) + ', para pagamento na segunda-feira, ' + fmtDM(m) + '.'),
         tbl,
         cash.length ? h('div', null,
           h('p', {style:'margin:20px 0 6px'}, h('b', null, 'Pagos em dinheiro (caixa)'), h('span', {class:'sub'}, ' — já pagos, não precisam de transferência')),
@@ -1198,7 +1200,7 @@ import { createClient } from '@supabase/supabase-js';
         const response = await fetch('/api/tally', {
           method: 'POST',
           headers: {'Content-Type':'application/json', 'Authorization':'Bearer ' + (await currentAccessToken())},
-          body: JSON.stringify({startDate:start, page})
+          body: JSON.stringify({companyId, startDate:start, page})
         });
         if (!response.ok) throw new Error('Tally request failed (' + response.status + ')');
         const d = extractTallyData(await response.json()); if (!d) break;
@@ -1234,7 +1236,7 @@ import { createClient } from '@supabase/supabase-js';
   function confirmMsg(f, shifts, link){
     const nomeCap = nameSurname(f.nome);
     const linhas = shifts.map(s => '• *' + DIA[parse(s.data).getDay()] + ' (' + fmtDM(parse(s.data)) + ')* – ' + (s.funcao || '') + ', das ' + waHora(s.inicio) + ' às ' + waHora(s.fim));
-    return 'Oi' + (nomeCap ? ', ' + nomeCap : '') + '! Tudo bem? Aqui é a Equipe Tratto 😊\n\n' +
+    return 'Oi' + (nomeCap ? ', ' + nomeCap : '') + '! Tudo bem? Aqui é a Equipe ' + companyName + ' 😊\n\n' +
       'Você está na escala ' + (shifts.length > 1 ? 'nestes dias' : 'neste dia') + ':\n' + linhas.join('\n') +
       '\n\nConfirme ' + (shifts.length > 1 ? 'cada dia ' : '') + 'aqui, leva 10 segundos 🙏\n👉 ' + link;
   }
@@ -1255,7 +1257,7 @@ import { createClient } from '@supabase/supabase-js';
       const f = state.freelas[id] || { nome: 'Freela removido' };
       const sh = by[id];
       const phone = phoneDigits(f.telefone || (f.tipoChave === 'Telefone' ? f.chave : ''));
-      const code = shortCode(wk + '_' + id), tallyUrl = confirmLink(sh, nameSurname(f.nome));
+      const code = shortCode(companyId + '_' + wk + '_' + id), tallyUrl = confirmLink(sh, nameSurname(f.nome));
       const msg = confirmMsg(f, sh, shortUrl(code));
       const sent = state.confirmacoes[wk + '_' + id];
       const act = h('div', {class:'act'});
@@ -1369,7 +1371,7 @@ import { createClient } from '@supabase/supabase-js';
     const roleRows = d.roleRows.map(r => Object.assign({}, r, { color: r.label === 'Cozinha' ? '#a0784a' : r.label === 'Salão' ? '#7b5cc9' : '#8a8178', sub: '· ' + (roleTot ? Math.round(r.value / roleTot * 100) : 0) + '% ' + r.sub }));
     const weekRows = d.wkKeys.map(k => ({ label: 'Seg ' + fmtDM(parse(k)), value: d.weeks[k] || 0, sub: '' }));
     const html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222">' +
-      '<p>Olá, Fernando e João, tudo bem?</p><p>Seguem as análises dos freelas da Tratto de <b>' + esc(per) + '</b>.</p>' +
+      '<p>Olá, tudo bem?</p><p>Seguem as análises dos freelas da ' + esc(companyName) + ' de <b>' + esc(per) + '</b>.</p>' +
       '<table cellspacing="6" style="border-collapse:separate"><tr>' + kpi('Valor investido', money(d.total) + (d.cashTot ? ' (' + money(d.cashTot) + ' no caixa)' : '')) + kpi('Turnos', String(d.turnos)) + kpi('Custo médio/turno', d.media != null ? money(d.media) : '—') + '</tr><tr>' +
       kpi('Freelas diferentes', String(d.people)) + kpi('Taxa de presença', d.rate == null ? '—' : d.rate + '%') + kpi('Faltas', String(d.no)) + '</tr></table>' +
       (d.semValor || d.pend ? '<p style="color:#777;font-size:12px">' + esc([d.semValor ? d.semValor + ' turno(s) sem valor ficaram fora das somas' : '', d.pend ? d.pend + ' turno(s) sem confirmação de presença' : ''].filter(Boolean).join(' · ')) + '. Faltas não entram no valor investido.</p>' : '<p style="color:#777;font-size:12px">Faltas não entram no valor investido.</p>') +
@@ -1383,14 +1385,14 @@ import { createClient } from '@supabase/supabase-js';
       (d.vRows.length ? '<table style="border-collapse:collapse;font-size:13px"><thead><tr>' + ['Freela','Turnos','Cozinha','Salão','Valor'].map(c => '<th ' + th + '>' + c + '</th>').join('') + '</tr></thead><tbody>' +
         d.vRows.map(x => '<tr><td ' + td + '>' + esc(freelaName(x.id)) + '</td><td ' + tdr + '>' + x.t + '</td><td ' + tdr + '>' + x.c + '</td><td ' + tdr + '>' + x.z + '</td><td ' + tdr + '>' + esc(money(x.v)) + '</td></tr>').join('') + '</tbody></table>' : '') +
       '<p style="margin-top:24px">Abraço,<br>' + esc(senderName) + '</p></div>';
-    const text = 'Olá, Fernando e João, tudo bem?\n\nSeguem as análises dos freelas da Tratto de ' + per + '.\n\n' +
+    const text = 'Olá, tudo bem?\n\nSeguem as análises dos freelas da ' + companyName + ' de ' + per + '.\n\n' +
       'Valor investido: ' + money(d.total) + '\nTurnos: ' + d.turnos + '\nCusto médio por turno: ' + (d.media != null ? money(d.media) : '—') + '\nFreelas diferentes: ' + d.people + '\nTaxa de presença: ' + (d.rate == null ? '—' : d.rate + '%') + '\nFaltas: ' + d.no + '\n\n' +
       'Investido por dia da semana\n' + d.dowRows.map(r => r.label + ': ' + money(r.value) + ' ' + r.sub).join('\n') + '\n\n' +
       'Investido por função\n' + roleRows.map(r => r.label + ': ' + money(r.value) + ' ' + r.sub).join('\n') + '\n\n' +
       'Investido por semana\n' + weekRows.map(r => r.label + ': ' + money(r.value)).join('\n') + '\n\n' +
       'Presenças e faltas: ' + d.yes + ' compareceram, ' + d.no + ' faltaram\n' + d.fRows.map(x => freelaName(x.id) + ': ' + x.m + ' marcado(s), ' + x.y + ' veio, ' + x.n + ' faltou').join('\n') + '\n\n' +
       'Quem mais trabalhou\n' + d.vRows.map(x => freelaName(x.id) + ': ' + x.t + ' turno(s), ' + money(x.v)).join('\n') + '\n\nAbraço,\n' + senderName;
-    return { subject: 'Análise de freelas Tratto – ' + per, html, text };
+    return { subject: 'Análise de freelas ' + companyName + ' – ' + per, html, text };
   }
   async function sendAnalysis(mail, key, btn){
     if (armedAn !== key){
@@ -1539,7 +1541,7 @@ import { createClient } from '@supabase/supabase-js';
     const response = await fetch('/api/email', {
       method:'POST',
       headers:{'Content-Type':'application/json', 'Authorization':'Bearer ' + await currentAccessToken()},
-      body:JSON.stringify({kind, subject:mail.subject, text:mail.text, html:mail.html})
+      body:JSON.stringify({companyId, kind, subject:mail.subject, text:mail.text, html:mail.html})
     });
     if (!response.ok){
       const result = await response.json().catch(() => ({}));
@@ -1548,20 +1550,31 @@ import { createClient } from '@supabase/supabase-js';
     return response.json();
   }
   const COLLECTIONS = ['freelas','escalas','recusas','confirmacoes','envios','links'];
-  function createDb(client){
+  // Every read and write is scoped to one company. The database (RLS) enforces the same
+  // rule, so even a tampered browser cannot read or change another company's documents.
+  function createDb(client, company){
+    if (!company) throw new Error('Empresa não selecionada');
     return {
       collection(name){
         if (!COLLECTIONS.includes(name)) throw new Error('Coleção não permitida');
         async function snapshot(callback){
-          const {data,error} = await client.from('tratto_documents').select('id,data').eq('collection',name);
-          if (error) throw error;
-          callback({docs:data.map(row => ({id:row.id,data:() => row.data})),metadata:{fromCache:false}});
+          const rows = [];
+          for (let from = 0; ; from += 1000){
+            const {data,error} = await client.from('tratto_documents').select('id,data')
+              .eq('company_id',company).eq('collection',name).order('id').range(from, from + 999);
+            if (error) throw error;
+            rows.push(...data);
+            if (data.length < 1000) break;
+          }
+          callback({docs:rows.map(row => ({id:row.id,data:() => row.data})),metadata:{fromCache:false}});
         }
         return {
           onSnapshot(callback,onError){
             let active = true;
             const channel = client.channel('tratto-' + name + '-' + Math.random().toString(36).slice(2))
-              .on('postgres_changes',{event:'*',schema:'public',table:'tratto_documents',filter:'collection=eq.' + name},() => {
+              .on('postgres_changes',{event:'*',schema:'public',table:'tratto_documents',filter:'company_id=eq.' + company},payload => {
+                const row = payload.new && payload.new.collection ? payload.new : payload.old;
+                if (row && row.collection && row.collection !== name) return;
                 snapshot(callback).catch(error => { if (active && onError) onError(error); });
               })
               .subscribe((status,error) => {
@@ -1573,22 +1586,22 @@ import { createClient } from '@supabase/supabase-js';
           doc(id){
             return {
               async set(value){
-                const {error} = await client.from('tratto_documents').upsert({collection:name,id,data:value},{onConflict:'collection,id'});
+                const {error} = await client.from('tratto_documents').upsert({company_id:company,collection:name,id,data:value},{onConflict:'collection,id'});
                 if (error) throw error;
               },
               async update(changes){
-                const {error} = await client.rpc('merge_tratto_document',{target_collection:name,target_id:id,changes});
+                const {error} = await client.rpc('merge_tratto_document',{target_company:company,target_collection:name,target_id:id,changes});
                 if (error) throw error;
               },
               async delete(){
-                const {error} = await client.from('tratto_documents').delete().eq('collection',name).eq('id',id);
+                const {error} = await client.from('tratto_documents').delete().eq('company_id',company).eq('collection',name).eq('id',id);
                 if (error) throw error;
               }
             };
           },
           async add(value){
             const id = crypto.randomUUID();
-            const {error} = await client.from('tratto_documents').insert({collection:name,id,data:value});
+            const {error} = await client.from('tratto_documents').insert({company_id:company,collection:name,id,data:value});
             if (error) throw error;
             return {id};
           }
@@ -1608,37 +1621,40 @@ import { createClient } from '@supabase/supabase-js';
   let needsPassword = linkType === 'invite' || linkType === 'recovery';
   const linkError = urlHash.get('error_code') || urlHash.get('error');
   let authMode = 'login';
+  // modes: login | forgot | setpw | signup (public company sign-up) | newco (signed in, no company yet)
   function setAuthMode(mode){
     authMode = mode;
     const login = mode === 'login', forgot = mode === 'forgot', setpw = mode === 'setpw';
-    $('authEmailField').classList.toggle('hidden', setpw);
-    $('authPasswordField').classList.toggle('hidden', forgot);
+    const signup = mode === 'signup', newco = mode === 'newco';
+    $('authCompanyField').classList.toggle('hidden', !signup && !newco);
+    $('authNameField').classList.toggle('hidden', !signup);
+    $('authEmailField').classList.toggle('hidden', setpw || newco);
+    $('authPasswordField').classList.toggle('hidden', forgot || signup || newco);
     $('authConfirmField').classList.toggle('hidden', !setpw);
     $('authPasswordField').querySelector('label').textContent = setpw ? 'Nova senha' : 'Senha';
     $('authPassword').setAttribute('autocomplete', setpw ? 'new-password' : 'current-password');
-    $('authForgot').classList.toggle('hidden', !login);
-    $('authBack').classList.toggle('hidden', !forgot);
-    $('authSubmit').textContent = login ? 'Entrar' : forgot ? 'Enviar link' : 'Salvar senha';
-    $('authTitle').classList.toggle('hidden', login);
-    $('authTitle').textContent = forgot ? 'Recuperar senha' : linkType === 'invite' ? 'Criar sua senha' : 'Criar nova senha';
-    $('authIntro').textContent = login ? 'Entre com o e-mail e a senha do seu convite.'
+    $('authSubmit').textContent = login ? 'Entrar' : forgot ? 'Enviar link' : signup ? 'Cadastrar empresa' : newco ? 'Criar empresa' : 'Salvar senha';
+    $('authTitle').textContent = forgot ? 'Recuperar senha' : signup ? 'Cadastrar empresa' : newco ? 'Criar sua empresa'
+      : linkType === 'invite' ? 'Criar sua senha' : 'Criar nova senha';
+    $('authIntro').textContent = login ? 'Entre com seu e-mail e senha.'
       : forgot ? 'Informe seu e-mail para receber um link de nova senha.'
+      : signup ? 'Cadastre sua empresa. Você vai receber um e-mail para criar a senha e será o administrador.'
+      : newco ? 'Sua conta não participa de nenhuma empresa. Crie a sua ou peça um convite ao administrador de uma empresa.'
       : linkType === 'invite' ? 'Bem-vindo! Defina a senha que você vai usar para entrar no Freelas Tratto.'
       : 'Digite a nova senha duas vezes para confirmar.';
     $('authPassword').value = ''; $('authConfirm').value = '';
     showAuthMessage('');
+    showAuthForm(true);
   }
   // Signed out: show the form. Signed in without access: hide it and offer "Sair".
   function showAuthForm(visible){
     $('authForm').classList.toggle('hidden', !visible);
     $('authIntro').classList.toggle('hidden', !visible);
-    if (!visible){ $('authForgot').classList.add('hidden'); $('authBack').classList.add('hidden'); $('authTitle').classList.add('hidden'); }
-    else {
-      $('authForgot').classList.toggle('hidden', authMode !== 'login');
-      $('authBack').classList.toggle('hidden', authMode !== 'forgot');
-      $('authTitle').classList.toggle('hidden', authMode === 'login');
-    }
-    $('authLogout').classList.toggle('hidden', visible);
+    $('authForgot').classList.toggle('hidden', !visible || authMode !== 'login');
+    $('authSignup').classList.toggle('hidden', !visible || authMode !== 'login');
+    $('authBack').classList.toggle('hidden', !visible || !(authMode === 'forgot' || authMode === 'signup'));
+    $('authTitle').classList.toggle('hidden', !visible || authMode === 'login');
+    $('authLogout').classList.toggle('hidden', visible && authMode !== 'newco');
   }
   function showAuthScreen(){
     appRoot.classList.add('hidden');
@@ -1662,10 +1678,12 @@ import { createClient } from '@supabase/supabase-js';
       activeUserId = null;
       pendingUserId = null;
       db = null;
+      companyId = null; companyName = ''; companies = []; isCompanyAdmin = false;
       clearUserData();
       $('teamBtn').classList.add('hidden');
+      $('companyBtn').classList.add('hidden');
       showAuthScreen();
-      if (authMode === 'setpw') setAuthMode('login');
+      if (authMode === 'setpw' || authMode === 'newco') setAuthMode('login');
       showAuthForm(true);
       return;
     }
@@ -1684,26 +1702,33 @@ import { createClient } from '@supabase/supabase-js';
     activeUserId = null;
     db = null;
     pendingUserId = session.user.id;
-    const [{data:allowed,error}, {data:isAdmin}] = await Promise.all([
-      supabase.rpc('is_tratto_allowed'),
-      supabase.rpc('is_tratto_admin')
-    ]);
+    // Companies this person belongs to (the database only returns their own memberships).
+    const {data:memberships, error} = await supabase.from('tratto_members')
+      .select('company_id, role, tratto_companies(id, name, settings)').eq('user_id', session.user.id);
     if (pendingUserId !== session.user.id) return;
     pendingUserId = null;
     if (error) throw error;
-    if (!allowed){
+    companies = (memberships || []).filter(m => m.tratto_companies)
+      .map(m => ({ id: m.company_id, role: m.role, name: m.tratto_companies.name, settings: m.tratto_companies.settings || {} }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    if (!companies.length){
       clearUserData();
       showAuthScreen();
-      showAuthForm(false);
-      showAuthMessage('Esta conta não tem acesso. Peça um convite ao administrador.',true);
+      setAuthMode('newco');
       return;
     }
+    let saved = null;
+    try { saved = localStorage.getItem('tratto.company'); } catch(e){}
+    const current = companies.find(c => c.id === saved) || companies[0];
+    companyId = current.id; companyName = current.name; isCompanyAdmin = current.role === 'admin';
+    renderCompanyPicker();
     activeUserId = session.user.id;
     senderName = session.user.user_metadata.name || session.user.user_metadata.full_name || session.user.email || senderName;
-    $('teamBtn').classList.toggle('hidden', !isAdmin);
+    $('teamBtn').classList.toggle('hidden', !isCompanyAdmin);
+    $('companyBtn').classList.toggle('hidden', !isCompanyAdmin);
     authScreen.classList.add('hidden');
     appRoot.classList.remove('hidden');
-    db = createDb(supabase);
+    db = createDb(supabase, companyId);
     renderAll();
     const timer = setTimeout(() => setStatus('Os dados estão demorando para carregar…', true), 10000);
     let gotF = false, gotE = false;
@@ -1743,16 +1768,50 @@ import { createClient } from '@supabase/supabase-js';
     return 'Não foi possível concluir. Tente novamente.';
   }
   $('authForgot').addEventListener('click', () => setAuthMode('forgot'));
+  $('authSignup').addEventListener('click', () => setAuthMode('signup'));
   $('authBack').addEventListener('click', () => setAuthMode('login'));
+  async function companiesCall(body, withAuth){
+    const headers = {'Content-Type':'application/json'};
+    if (withAuth) headers.Authorization = 'Bearer ' + await currentAccessToken();
+    const response = await fetch('/api/companies', { method:'POST', headers, body:JSON.stringify(body) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Não foi possível concluir. Tente de novo.');
+    return result;
+  }
+  // Switching company reloads the page, so nothing from the previous company stays in memory.
+  function openCompany(id){
+    try { localStorage.setItem('tratto.company', id); } catch(e){}
+    history.replaceState(null, '', location.pathname + location.search);
+    location.reload();
+  }
   $('authForm').addEventListener('submit', async e => {
     e.preventDefault();
     if (!supabase) return showAuthMessage('O login ainda não está configurado.',true);
     const email = $('authEmail').value.trim().toLowerCase();
     const password = $('authPassword').value;
+    const btn = $('authSubmit');
+    if (authMode === 'signup' || authMode === 'newco'){
+      const company = $('authCompany').value.trim(), name = $('authName').value.trim();
+      if (company.length < 2) return showAuthMessage('Informe o nome da empresa.',true);
+      if (authMode === 'signup' && name.length < 2) return showAuthMessage('Informe seu nome.',true);
+      if (authMode === 'signup' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showAuthMessage('Informe um e-mail válido.',true);
+      btn.disabled = true; showAuthMessage(authMode === 'signup' ? 'Cadastrando…' : 'Criando…');
+      try {
+        if (authMode === 'signup'){
+          const result = await companiesCall({action:'signup', company, name, email, website:$('authWebsite').value});
+          $('authCompany').value = ''; $('authName').value = '';
+          showAuthMessage(result.message,false,true);
+        } else {
+          const result = await companiesCall({action:'create', company}, true);
+          openCompany(result.company.id);
+        }
+      } catch(err){ showAuthMessage(err.message,true); }
+      finally { btn.disabled = false; }
+      return;
+    }
     if (authMode !== 'setpw' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showAuthMessage('Informe um e-mail válido.',true);
     if (authMode !== 'forgot' && password.length < 8) return showAuthMessage('A senha precisa ter pelo menos 8 caracteres.',true);
     if (authMode === 'setpw' && password !== $('authConfirm').value) return showAuthMessage('As senhas não conferem.',true);
-    const btn = $('authSubmit');
     btn.disabled = true;
     try {
       if (authMode === 'forgot'){
@@ -1800,7 +1859,7 @@ import { createClient } from '@supabase/supabase-js';
     const response = await fetch('/api/team', {
       method:'POST',
       headers:{'Content-Type':'application/json', 'Authorization':'Bearer ' + await currentAccessToken()},
-      body:JSON.stringify(body)
+      body:JSON.stringify({...body, companyId})
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Não foi possível concluir a ação.');
@@ -1809,12 +1868,18 @@ import { createClient } from '@supabase/supabase-js';
   }
   function renderTeam(members){
     $('teamList').innerHTML = members.map(m => {
-      const tag = m.role === 'admin' ? '<span class="tag admin">Admin</span>'
-        : m.state === 'invited' ? '<span class="tag invited">Convite pendente</span>' : '<span class="tag">Ativo</span>';
-      const actions = m.role === 'admin' || m.userId === activeUserId ? '' :
+      const me = m.userId === activeUserId;
+      const state = m.state === 'invited' ? '<span class="tag invited">Convite pendente</span>' : '';
+      // Your own role is fixed (avoids leaving the company without an admin).
+      const role = me ? '<span class="tag admin">Admin (você)</span>'
+        : `<select class="role-pick" data-role="${esc(m.userId)}" aria-label="Permissão de ${esc(m.email)}">
+            <option value="member"${m.role === 'admin' ? '' : ' selected'}>Membro</option>
+            <option value="admin"${m.role === 'admin' ? ' selected' : ''}>Admin</option>
+          </select>`;
+      const actions = me ? '' :
         (m.state === 'invited' ? `<button type="button" class="btn sm" data-resend="${esc(m.userId)}">Reenviar</button>` : '') +
-        `<button type="button" class="btn sm danger" data-remove="${esc(m.userId)}" data-email="${esc(m.email)}">Remover</button>`;
-      return `<div class="team-row"><div class="who"><b>${esc(m.name || m.email)}</b><span>${esc(m.email)}</span></div>${tag}${actions}</div>`;
+        (m.role === 'admin' ? '' : `<button type="button" class="btn sm danger" data-remove="${esc(m.userId)}" data-email="${esc(m.email)}">Remover</button>`);
+      return `<div class="team-row"><div class="who"><b>${esc(m.name || m.email)}</b><span>${esc(m.email)}</span></div>${state}${role}${actions}</div>`;
     }).join('') || '<p class="sub">Ninguém na equipe ainda.</p>';
   }
   $('teamBtn').addEventListener('click', async () => {
@@ -1831,8 +1896,8 @@ import { createClient } from '@supabase/supabase-js';
     const btn = $('teamInviteBtn'); btn.disabled = true;
     teamMessage('Enviando convite…');
     try {
-      const result = await teamCall({action:'invite', email, name});
-      $('teamEmail').value = ''; $('teamName').value = '';
+      const result = await teamCall({action:'invite', email, name, role:$('teamRole').value});
+      $('teamEmail').value = ''; $('teamName').value = ''; $('teamRole').value = 'member';
       teamMessage(result.message,false,true);
     } catch(err){ teamMessage(err.message,true); }
     finally { btn.disabled = false; }
@@ -1840,13 +1905,94 @@ import { createClient } from '@supabase/supabase-js';
   $('teamList').addEventListener('click', async e => {
     const resend = e.target.closest('[data-resend]'), remove = e.target.closest('[data-remove]');
     if (!resend && !remove) return;
-    if (remove && !confirm('Remover o acesso de ' + remove.dataset.email + '? A conta será apagada.')) return;
+    if (remove && !confirm('Remover o acesso de ' + remove.dataset.email + ' a esta empresa?')) return;
     const btn = resend || remove; btn.disabled = true;
     teamMessage(resend ? 'Reenviando convite…' : 'Removendo…');
     try {
       const result = await teamCall(resend ? {action:'resend', userId:resend.dataset.resend} : {action:'remove', userId:remove.dataset.remove});
       teamMessage(result.message,false,true);
     } catch(err){ teamMessage(err.message,true); btn.disabled = false; }
+  });
+  $('teamList').addEventListener('change', async e => {
+    const sel = e.target.closest('[data-role]');
+    if (!sel) return;
+    const previous = sel.value === 'admin' ? 'member' : 'admin';
+    const email = sel.getAttribute('aria-label').replace('Permissão de ', '');
+    const ask = sel.value === 'admin'
+      ? `Tornar ${email} administrador? A pessoa poderá convidar, remover e mudar permissões da equipe e editar os dados da empresa.`
+      : `Tirar a permissão de administrador de ${email}?`;
+    if (!confirm(ask)) { sel.value = previous; return; }
+    sel.disabled = true;
+    teamMessage('Salvando permissão…');
+    try {
+      const result = await teamCall({action:'role', userId:sel.dataset.role, role:sel.value});
+      teamMessage(result.message,false,true);
+    } catch(err){ teamMessage(err.message,true); sel.value = previous; sel.disabled = false; }
+  });
+
+  // ---------- empresas ----------
+  function renderCompanyPicker(){
+    const sel = $('companySelect'); sel.textContent = '';
+    companies.forEach(c => sel.append(h('option', {value:c.id}, c.name)));
+    sel.append(h('option', {value:'__new'}, '＋ Nova empresa…'));
+    sel.value = companyId;
+    document.title = companyName + ' · Freelas Tratto';
+  }
+  $('companySelect').addEventListener('change', e => {
+    const v = e.target.value;
+    if (v === '__new'){
+      e.target.value = companyId;
+      $('ncName').value = ''; $('newCompanyMessage').textContent = '';
+      openModal('newCompanyModal'); setTimeout(() => $('ncName').focus(), 50);
+      return;
+    }
+    if (v && v !== companyId) openCompany(v);
+  });
+  function formMessage(id, message, isError, isOk){
+    const el = $(id); el.textContent = message || '';
+    el.classList.toggle('err', !!isError); el.classList.toggle('ok', !!isOk);
+  }
+  $('newCompanyForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const company = $('ncName').value.trim();
+    if (company.length < 2) return formMessage('newCompanyMessage', 'Informe o nome da empresa.', true);
+    const btn = $('ncCreate'); btn.disabled = true;
+    formMessage('newCompanyMessage', 'Criando…');
+    try { const result = await companiesCall({action:'create', company}, true); openCompany(result.company.id); }
+    catch(err){ formMessage('newCompanyMessage', err.message, true); btn.disabled = false; }
+  });
+  const emailList = v => v.split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+  $('companyBtn').addEventListener('click', () => {
+    const c = companies.find(x => x.id === companyId); if (!c) return;
+    const s = c.settings || {}, join = a => (Array.isArray(a) ? a : []).join(', ');
+    $('coName').value = c.name;
+    $('coPayTo').value = join(s.paymentTo); $('coPayCc').value = join(s.paymentCc);
+    $('coAnTo').value = join(s.analysisTo); $('coAnCc').value = join(s.analysisCc);
+    formMessage('companyMessage', '');
+    openModal('companyModal');
+  });
+  $('companyForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const c = companies.find(x => x.id === companyId); if (!c) return;
+    const name = $('coName').value.trim();
+    if (name.length < 2) return formMessage('companyMessage', 'Informe o nome da empresa.', true);
+    const fields = {paymentTo:'coPayTo', paymentCc:'coPayCc', analysisTo:'coAnTo', analysisCc:'coAnCc'};
+    const settings = Object.assign({}, c.settings);
+    for (const [key, id] of Object.entries(fields)){
+      const list = emailList($(id).value);
+      const bad = list.find(x => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));
+      if (bad) return formMessage('companyMessage', 'E-mail inválido: ' + bad, true);
+      settings[key] = list;
+    }
+    const btn = $('companySave'); btn.disabled = true;
+    try {
+      const {error} = await supabase.from('tratto_companies').update({name, settings}).eq('id', companyId);
+      if (error) throw error;
+      c.name = name; c.settings = settings; companyName = name;
+      renderCompanyPicker(); renderAll();
+      closeModal('companyModal'); toast('Empresa salva');
+    } catch(err){ formMessage('companyMessage', 'Não foi possível salvar. Tente de novo.', true); }
+    finally { btn.disabled = false; }
   });
 
   (async function connect(){

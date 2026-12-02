@@ -1,7 +1,13 @@
 <div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;max-width:480px;color:#1f1b16">
+  {{ if .Data.signup }}
+  <h2 style="margin:0 0 12px">Sua empresa foi cadastrada no Freelas Tratto</h2>
+  <p>Olá{{ if .Data.name }}, {{ .Data.name }}{{ end }}! A empresa <b>{{ .Data.company }}</b> foi criada e você é o administrador dela. Lá ficam as escalas, os freelas e os pagamentos.</p>
+  {{ else }}
   <h2 style="margin:0 0 12px">Você foi convidado para o Freelas Tratto</h2>
-  <p>Olá{{ if .Data.name }}, {{ .Data.name }}{{ end }}! Você recebeu acesso ao Freelas Tratto, onde ficam as escalas, os freelas e os pagamentos.</p>
+  <p>Olá{{ if .Data.name }}, {{ .Data.name }}{{ end }}! Você recebeu acesso {{ if .Data.company }}à empresa <b>{{ .Data.company }}</b> {{ end }}no Freelas Tratto, onde ficam as escalas, os freelas e os pagamentos.</p>
+  {{ end }}
   <p>Clique no botão abaixo para criar sua senha:</p>
   <p><a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:10px 18px;background:#e07a5f;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Criar minha senha</a></p>
-  <p style="color:#6f665c;font-size:13px">Seu login será este e-mail: {{ .Email }}. O link vale por 24 horas; se expirar, peça um novo convite.</p>
+  <p style="color:#6f665c;font-size:13px">Seu login será este e-mail: {{ .Email }}. O link vale por 24 horas; se expirar, use "Esqueci minha senha" na tela de entrada.</p>
+  <p style="color:#6f665c;font-size:13px">Não pediu isso? Ignore este e-mail.</p>
 </div>

@@ -13,6 +13,15 @@
     <h2 class="auth-title hidden" id="authTitle">Criar nova senha</h2>
     <p class="sub" id="authIntro">Entre com o e-mail e a senha do seu convite.</p>
     <form class="auth-form" id="authForm" novalidate>
+      <div class="field hidden" id="authCompanyField">
+        <label for="authCompany">Nome da empresa</label>
+        <input id="authCompany" type="text" maxlength="80" autocomplete="organization">
+      </div>
+      <div class="field hidden" id="authNameField">
+        <label for="authName">Seu nome</label>
+        <input id="authName" type="text" maxlength="120" autocomplete="name">
+      </div>
+      <div class="hp" aria-hidden="true"><label for="authWebsite">Site</label><input id="authWebsite" type="text" tabindex="-1" autocomplete="off"></div>
       <div class="field" id="authEmailField">
         <label for="authEmail">E-mail</label>
         <input id="authEmail" type="email" autocomplete="email" required>
@@ -29,6 +38,7 @@
       <button class="btn primary" id="authSubmit" type="submit">Entrar</button>
     </form>
     <button class="linkbtn" id="authForgot" type="button">Esqueci minha senha</button>
+    <button class="linkbtn" id="authSignup" type="button">Cadastrar minha empresa</button>
     <button class="linkbtn hidden" id="authBack" type="button">Voltar para o login</button>
     <p class="auth-message" id="authMessage" role="status"></p>
     <button class="btn sm hidden" id="authLogout" type="button">Sair</button>
@@ -62,6 +72,10 @@
     </button>
   </nav>
   <div class="sb-foot">
+    <button class="sb-item hidden" id="companyBtn" type="button" title="Empresa">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20.5V5.5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M14 9.5h5a1 1 0 0 1 1 1v10M2.5 20.5h19M7.5 8h3M7.5 11.5h3M7.5 15h3M17 13h.01M17 16.5h.01"/></svg>
+      <span class="sb-label">Empresa</span>
+    </button>
     <button class="sb-item hidden" id="teamBtn" type="button" title="Equipe">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.6-3.6 3.2-5.5 6.5-5.5 1.5 0 2.9.4 4 1.2M19 14v6M16 17h6"/></svg>
       <span class="sb-label">Equipe</span>
@@ -73,7 +87,10 @@
 </aside>
 <div class="wrap">
   <header>
-    <div class="sub">Escala, cadastro e pagamentos das segundas-feiras</div>
+    <div class="company-pick">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20.5V5.5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M14 9.5h5a1 1 0 0 1 1 1v10M2.5 20.5h19M7.5 8h3M7.5 11.5h3M7.5 15h3M17 13h.01M17 16.5h.01"/></svg>
+      <select id="companySelect" aria-label="Empresa"></select>
+    </div>
     <div class="status" id="status">Carregando…</div>
   </header>
 
@@ -310,10 +327,11 @@
 <div class="modal-bg" id="teamModal">
   <div class="modal fit" style="max-width:520px">
     <h2>Equipe</h2>
-    <p class="sub">Quem você convidar recebe um e-mail para criar a senha.</p>
+    <p class="sub">Quem você convidar recebe um e-mail para criar a senha. <b>Admin</b> também gerencia a equipe e os dados da empresa.</p>
     <form id="teamInviteForm" class="team-invite" novalidate>
       <input type="text" id="teamName" placeholder="Nome" maxlength="120" aria-label="Nome">
       <input type="email" id="teamEmail" placeholder="email@exemplo.com" aria-label="E-mail" required>
+      <select id="teamRole" aria-label="Permissão"><option value="member" selected>Membro</option><option value="admin">Admin</option></select>
       <button type="submit" class="btn primary" id="teamInviteBtn">Convidar</button>
     </form>
     <p class="auth-message" id="teamMessage" role="status"></p>
@@ -323,6 +341,40 @@
       <button type="button" class="btn" data-close>Fechar</button>
     </div>
   </div>
+</div>
+
+<!-- Modal empresa (admin) -->
+<div class="modal-bg" id="companyModal">
+  <form class="modal" id="companyForm" style="max-width:520px">
+    <h2>Empresa</h2>
+    <div class="field"><label for="coName">Nome da empresa</label><input type="text" id="coName" maxlength="80" required autocomplete="off"></div>
+    <div class="sub" style="margin:4px 0 8px">Para quem vão os e-mails desta empresa. Separe vários e-mails por vírgula.</div>
+    <div class="form-grid">
+      <div class="field"><label for="coPayTo">Pagamentos — para</label><input type="text" id="coPayTo" autocomplete="off" placeholder="financeiro@empresa.com"></div>
+      <div class="field"><label for="coPayCc">Pagamentos — cópia</label><input type="text" id="coPayCc" autocomplete="off"></div>
+      <div class="field"><label for="coAnTo">Análises — para</label><input type="text" id="coAnTo" autocomplete="off"></div>
+      <div class="field"><label for="coAnCc">Análises — cópia</label><input type="text" id="coAnCc" autocomplete="off"></div>
+    </div>
+    <p class="auth-message" id="companyMessage" role="status"></p>
+    <div class="actions">
+      <button type="submit" class="btn primary" id="companySave">Salvar</button>
+      <button type="button" class="btn" data-close>Cancelar</button>
+    </div>
+  </form>
+</div>
+
+<!-- Modal nova empresa -->
+<div class="modal-bg" id="newCompanyModal">
+  <form class="modal" id="newCompanyForm" style="max-width:420px">
+    <h2>Nova empresa</h2>
+    <div class="field"><label for="ncName">Nome da empresa</label><input type="text" id="ncName" maxlength="80" required autocomplete="off"></div>
+    <div class="hint">Você será o administrador. A empresa começa vazia e os dados dela ficam separados das outras.</div>
+    <p class="auth-message" id="newCompanyMessage" role="status"></p>
+    <div class="actions">
+      <button type="submit" class="btn primary" id="ncCreate">Criar empresa</button>
+      <button type="button" class="btn" data-close>Cancelar</button>
+    </div>
+  </form>
 </div>
 
 <!-- Modal substituir -->

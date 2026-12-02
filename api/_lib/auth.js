@@ -51,22 +51,44 @@ export async function requireSignedIn(req, res) {
   return { user, client, token };
 }
 
-/** Like requireSignedIn, but also requires the account to be approved. */
-export async function requireTrattoUser(req, res) {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isCompanyId = value => typeof value === 'string' && UUID.test(value);
+
+/**
+ * Requires a signed-in caller who belongs to `companyId` (from the request body).
+ * Every company-scoped endpoint goes through here, so one company can never act
+ * on another's data. Returns { user, admin, role, companyId } or null after responding.
+ */
+export async function requireMember(req, res, { adminOnly = false } = {}) {
   const session = await requireSignedIn(req, res);
   if (!session) return null;
 
-  const { data: allowed, error: accessError } = await session.client.rpc('is_tratto_allowed');
-  if (accessError) {
-    console.error('Tratto access check failed:', accessError.message);
+  const companyId = req.body && req.body.companyId;
+  if (!isCompanyId(companyId)) {
+    res.status(400).json({ error: 'Empresa não informada.' });
+    return null;
+  }
+  const admin = adminClient();
+  if (!admin) {
+    res.status(503).json({ error: 'O servidor não está configurado.' });
+    return null;
+  }
+  const { data: membership, error } = await admin.from('tratto_members')
+    .select('role').eq('company_id', companyId).eq('user_id', session.user.id).maybeSingle();
+  if (error) {
+    console.error('Membership check failed:', error.message);
     res.status(503).json({ error: 'Não foi possível validar o acesso.' });
     return null;
   }
-  if (!allowed) {
-    res.status(403).json({ error: 'Esta conta não está autorizada.' });
+  if (!membership) {
+    res.status(403).json({ error: 'Você não tem acesso a esta empresa.' });
     return null;
   }
-  return session.user;
+  if (adminOnly && membership.role !== 'admin') {
+    res.status(403).json({ error: 'Só o administrador da empresa pode fazer isso.' });
+    return null;
+  }
+  return { user: session.user, admin, role: membership.role, companyId };
 }
 
 export function requirePost(req, res) {
