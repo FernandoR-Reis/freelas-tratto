@@ -81,9 +81,8 @@ nav.tabs .badge.hidden{display:none}
 .wbody{padding:8px;display:flex;flex-direction:column;gap:6px;flex:1;cursor:pointer;min-height:120px}
 .wbody .hintadd{margin:auto 0 0;text-align:center;font-size:12px;color:var(--muted);opacity:0;transition:opacity .15s;padding:6px 0}
 .wcol:hover .wbody .hintadd{opacity:1}
-.wcard{display:flex;flex-direction:column;text-align:left;font:inherit;background:var(--chip);color:var(--fg);border:0;border-left:3px solid var(--accent);border-radius:7px;padding:6px 8px;cursor:pointer;width:100%;height:122px;overflow:hidden;flex:0 0 auto;position:relative}
+.wcard{display:flex;flex-direction:column;gap:1px;text-align:left;font:inherit;background:var(--chip);color:var(--fg);border:0;border-left:3px solid var(--accent);border-radius:8px;padding:7px 8px 8px;cursor:pointer;width:100%;flex:0 0 auto;position:relative}
 .wcard .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wcard .att{margin-top:auto}
 .wcard.declined,.wcard.miss{background:var(--red-bg) !important;border-left-color:var(--red) !important}
 .wcard.declined{cursor:pointer}
 .wcard.selected{outline:2px solid var(--accent);outline-offset:1px}
@@ -105,28 +104,46 @@ nav.tabs .badge.hidden{display:none}
 .wcard.coz{background:var(--coz-bg);border-left-color:var(--coz)}
 .chip.sal{background:var(--sal-bg);border-left-color:var(--sal)}
 .chip.coz{background:var(--coz-bg);border-left-color:var(--coz)}
-.wcard .wn{font-weight:700;font-size:13px;line-height:1.25}
-.wcard .wf{font-size:12px;color:var(--fg);margin-top:2px}
+.wcard .wn{font-weight:700;font-size:13px;line-height:1.25;padding-right:20px;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.wcard .wf{font-size:12px;color:var(--fg);opacity:.85}
 .wcard .wh{font-size:12px;color:var(--muted)}
 .wcard .nv{font-size:11px;color:var(--warn);margin-top:2px}
 .wcard.miss{opacity:.85}
 .wcard.miss .wn{text-decoration:line-through}
-.att{display:flex;gap:4px;margin-top:6px}
-.att button{font:inherit;font-size:11px;font-weight:700;border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:6px;padding:3px 6px;cursor:pointer;flex:1}
-.att button.yes.on{background:var(--ok);border-color:var(--ok);color:#fff}
-.att button.no.on{background:#c0392b;border-color:#c0392b;color:#fff}
-.att button:hover{border-color:var(--muted)}
-.cbtn{font:inherit;font-size:11px;font-weight:700;border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:6px;width:22px;height:20px;padding:0;cursor:pointer;flex:0 0 auto}
-.cbtn:hover{border-color:var(--muted);color:var(--fg)}
-.cbtn.on.y{background:var(--ok);border-color:var(--ok);color:#fff}
-.cbtn.on.n{background:var(--red);border-color:var(--red);color:#fff}
-.att .sp{flex:1}
-.wcard .att{gap:3px;flex-wrap:nowrap}
-.wcard .att .pill{white-space:nowrap;font-size:10px;padding:1px 5px;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.wcard .conf2{display:flex;flex-direction:column;gap:4px}
-.wcard .conf2 .cl{line-height:1}
-.wcard .conf2 .att{margin-top:0}
-.wcard .cbtn{flex:1;width:auto;height:20px;font-size:10px;white-space:nowrap;padding:0 2px;overflow:hidden}
+/* selo de confirmação no canto do card */
+.cbadge{position:absolute;top:6px;right:6px;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;line-height:1}
+.cbadge.pend{background:var(--warn-soft);color:var(--warn);font-size:9px}
+.cbadge.ok{background:var(--ok);color:#fff}
+.cbadge.bad{background:var(--red);color:#fff}
+/* botões ✓/✗ em controle segmentado */
+.cseg{display:flex;margin-top:8px;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--panel)}
+.cseg button{flex:1 1 0;min-width:0;font:inherit;font-size:11px;font-weight:700;line-height:1;height:26px;padding:0 4px;border:0;background:transparent;color:var(--muted);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .12s,color .12s}
+.cseg button+button{border-left:1px solid var(--line)}
+.cseg button.y:hover{background:var(--ok-soft);color:var(--ok)}
+.cseg button.n:hover{background:var(--red-bg);color:var(--red)}
+.cseg button.y.on{background:var(--ok);color:#fff}
+.cseg button.n.on{background:var(--red);color:#fff}
+.cseg button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+/* presença (Veio / Faltou): botões suaves com ícone de escudo */
+.patt{display:flex;gap:6px;margin-top:8px}
+.pbtn{flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;padding:0 6px;border:0;border-radius:6px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,opacity .15s}
+.pbtn span{overflow:hidden;text-overflow:ellipsis}
+.pbtn svg{flex:none}
+.pbtn.y{--c:#16a34a;background:rgba(22,163,74,.12);color:var(--c)}
+.pbtn.n{--c:#dc2626;background:rgba(220,38,38,.12);color:var(--c)}
+.pbtn.y:hover{background:rgba(22,163,74,.22)}
+.pbtn.n:hover{background:rgba(220,38,38,.22)}
+.pbtn.on{background:var(--c) !important;color:#fff}
+.patt.decided .pbtn:not(.on){opacity:.45}
+.patt.decided .pbtn:not(.on):hover{opacity:1}
+.pbtn:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 35%,transparent)}
+@media (prefers-color-scheme: dark){
+  .pbtn.y{--c:#4ade80;background:rgba(74,222,128,.1)}
+  .pbtn.n{--c:#f87171;background:rgba(248,113,113,.1)}
+  .pbtn.y:hover{background:rgba(74,222,128,.2)}
+  .pbtn.n:hover{background:rgba(248,113,113,.2)}
+  .pbtn.on{color:#111}
+}
 .pill{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 7px}
 .pill.ok{background:var(--ok-soft);color:var(--ok)}
 .pill.bad{background:#f8dcd8;color:#c0392b}
@@ -386,15 +403,24 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-
 .auth-message.ok{color:var(--ok)}
 .linkbtn{align-self:flex-start;background:none;border:0;padding:0;font:inherit;font-size:13px;color:var(--accent);cursor:pointer;text-decoration:underline}
 .team-invite{display:grid;grid-template-columns:1fr 1.3fr auto auto;gap:8px;margin:12px 0 4px}
-.team-list{display:flex;flex-direction:column;gap:6px;max-height:45vh;overflow:auto}
-.team-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
-.team-row .who{flex:1;min-width:0}
+.team-list{display:flex;flex-direction:column;gap:6px;max-height:45vh;overflow-y:auto;overflow-x:hidden}
+.team-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.team-row .who{flex:1 1 170px;min-width:0}
+.team-ctrl{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto}
 .team-row .who b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .team-row .who span{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
-.team-row .tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--chip);color:var(--muted);white-space:nowrap}
+.team-row .tag{font-size:11px;vertical-align:middle;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--chip);color:var(--muted);white-space:nowrap}
 .team-row .tag.admin{background:var(--accent-soft);color:var(--accent)}
 .team-row .tag.invited{background:var(--warn-soft);color:var(--warn)}
 .team-row .role-pick{width:auto;padding:4px 26px 4px 8px;font-size:13px}
+.team-item{display:flex;flex-direction:column;gap:6px}
+.co-checks{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.co-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
+.co-check input{width:auto;margin:0;accent-color:var(--accent)}
+.co-check small{color:var(--muted)}
+.access-panel{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 12px;border:1px dashed var(--line);border-radius:8px;background:var(--panel)}
+.access-panel > .sub{flex-basis:100%;margin:0;font-size:12px}
+.access-actions{flex-basis:100%;display:flex;justify-content:flex-end;gap:8px}
 @media (max-width:560px){.team-invite{grid-template-columns:1fr}.team-row{flex-wrap:wrap}}
 .auth-title{font-size:18px;margin:0}
 

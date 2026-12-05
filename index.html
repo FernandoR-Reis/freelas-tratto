@@ -325,7 +325,7 @@
 
 <!-- Modal equipe (admin) -->
 <div class="modal-bg" id="teamModal">
-  <div class="modal fit" style="max-width:520px">
+  <div class="modal fit" style="max-width:640px">
     <h2>Equipe</h2>
     <p class="sub">Quem você convidar recebe um e-mail para criar a senha. <b>Admin</b> também gerencia a equipe e os dados da empresa.</p>
     <form id="teamInviteForm" class="team-invite" novalidate>
@@ -333,6 +333,7 @@
       <input type="email" id="teamEmail" placeholder="email@exemplo.com" aria-label="E-mail" required>
       <select id="teamRole" aria-label="Permissão"><option value="member" selected>Membro</option><option value="admin">Admin</option></select>
       <button type="submit" class="btn primary" id="teamInviteBtn">Convidar</button>
+      <div id="teamInviteCompanies" class="co-checks hidden"></div>
     </form>
     <p class="auth-message" id="teamMessage" role="status"></p>
     <div id="teamList" class="team-list list-scroll"></div>

@@ -181,9 +181,32 @@ test('Tally returns only submissions for the caller company shifts', async () =>
   }
 });
 
+const COMPANY_C = '33333333-3333-4333-8333-333333333333';
+const isSelect = (url, cols) => url.includes('select=' + cols.join('%2C')) || url.includes('select=' + cols.join(','));
+
+/** Team mock: the caller (user-1) is admin of `adminOf`; user-2 is a member of COMPANY_A (+ `user2In`). */
+function teamMock({ adminOf = [COMPANY_A], user2In = [] } = {}) {
+  return (url, init, method) => {
+    if (url.includes('/rest/v1/tratto_members') && method === 'GET') {
+      if (url.includes('user_id=eq.user-1') && url.includes('role=eq.admin')) return Response.json(adminOf.map(id => ({ company_id: id })));
+      if (isSelect(url, ['email', 'name'])) return Response.json([{ email: 'ana@example.com', name: 'Ana' }]);
+      if (url.includes('user_id=eq.user-2')) return Response.json([COMPANY_A, ...user2In].map(id => ({ company_id: id, role: 'member' })));
+    }
+    if (url.includes('/rest/v1/tratto_companies') && method === 'GET' && isSelect(url, ['id', 'name'])) {
+      return Response.json(adminOf.map(id => ({ id, name: 'Empresa ' + id[0] })));
+    }
+    return teamExtra(url, init, method);
+  };
+}
+
 function teamExtra(url, init, method) {
   if (url.includes('/rest/v1/tratto_members') && method === 'GET') {
+    if (url.includes('role=eq.admin')) return Response.json([{ company_id: COMPANY_A }]);
+    if (isSelect(url, ['user_id', 'company_id'])) return Response.json([]);
     return Response.json([{ user_id: 'user-1', email: 'team@example.com', name: 'Team', role: 'admin' }]);
+  }
+  if (url.includes('/rest/v1/tratto_companies') && method === 'GET' && isSelect(url, ['id', 'name'])) {
+    return Response.json([{ id: COMPANY_A, name: 'Empresa A' }]);
   }
   if (url.includes('/rest/v1/tratto_members')) return new Response(null, { status: 201 });
   if (url.includes('/rest/v1/tratto_companies') && method === 'GET') return Response.json([{ name: 'Empresa A' }]);
@@ -222,7 +245,7 @@ test('admin invite adds the new account to the admin company only', async () => 
     assert.equal(row.user_id, 'new-user');
     assert.equal(row.company_id, COMPANY_A);
     assert.equal(row.role, 'member');
-    assert.ok(backend.calls.filter(c => c.url.includes('/rest/v1/tratto_members') && c.method === 'GET' && !c.url.includes('select=role'))
+    assert.ok(backend.calls.filter(c => c.url.includes('/rest/v1/tratto_members') && c.method === 'GET' && isSelect(c.url, ['user_id', 'email', 'name', 'role']))
       .every(c => c.url.includes(`company_id=eq.${COMPANY_A}`)), 'member list is filtered by company');
   } finally {
     backend.restore();
@@ -277,6 +300,55 @@ test('a member cannot change permissions', async () => {
     await teamHandler(post({ companyId: COMPANY_A, action: 'role', userId: 'user-1', role: 'admin' }), res);
     assert.equal(res.statusCode, 403);
     assert.ok(!backend.calls.some(c => c.method === 'PATCH'));
+  } finally {
+    backend.restore();
+  }
+});
+
+test('admin gives a member access to another of their companies without e-mail', async () => {
+  const backend = withBackend({ role: 'admin', extra: teamMock({ adminOf: [COMPANY_A, COMPANY_C] }) });
+  try {
+    const res = responseStub();
+    await teamHandler(post({ companyId: COMPANY_A, action: 'access', userId: 'user-2', companyIds: [COMPANY_A, COMPANY_C] }), res);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    const insert = backend.calls.find(c => c.url.includes('tratto_members') && c.method === 'POST');
+    assert.deepEqual(JSON.parse(insert.body).map(r => [r.company_id, r.user_id, r.role]), [[COMPANY_C, 'user-2', 'member']]);
+    assert.ok(!backend.calls.some(c => /\/auth\/v1\/(invite|recover)/.test(c.url)), 'no e-mail sent');
+    assert.deepEqual(res.body.companies.map(c => c.id), [COMPANY_A, COMPANY_C]);
+  } finally {
+    backend.restore();
+  }
+});
+
+test('admin cannot grant a company where they are not admin, nor drop the current one', async () => {
+  const backend = withBackend({ role: 'admin', extra: teamMock({ adminOf: [COMPANY_A, COMPANY_C] }) });
+  try {
+    const foreign = responseStub();
+    await teamHandler(post({ companyId: COMPANY_A, action: 'access', userId: 'user-2', companyIds: [COMPANY_A, COMPANY_B] }), foreign);
+    assert.equal(foreign.statusCode, 403);
+    const dropCurrent = responseStub();
+    await teamHandler(post({ companyId: COMPANY_A, action: 'access', userId: 'user-2', companyIds: [COMPANY_C] }), dropCurrent);
+    assert.equal(dropCurrent.statusCode, 400);
+    const inviteForeign = responseStub();
+    await teamHandler(post({ companyId: COMPANY_A, action: 'invite', email: 'x@example.com', companyIds: [COMPANY_B] }), inviteForeign);
+    assert.equal(inviteForeign.statusCode, 403);
+    assert.ok(!backend.calls.some(c => ['POST', 'DELETE'].includes(c.method) || c.url.includes('/auth/v1/invite')), 'nothing written');
+  } finally {
+    backend.restore();
+  }
+});
+
+test('removing access to another company deletes only that membership', async () => {
+  const mock = teamMock({ adminOf: [COMPANY_A, COMPANY_C], user2In: [COMPANY_C] });
+  const backend = withBackend({ role: 'admin', extra: (url, init, method) => method === 'DELETE' ? new Response(null, { status: 204 }) : mock(url, init, method) });
+  try {
+    const res = responseStub();
+    await teamHandler(post({ companyId: COMPANY_A, action: 'access', userId: 'user-2', companyIds: [COMPANY_A] }), res);
+    assert.equal(res.statusCode, 200);
+    const del = backend.calls.find(c => c.method === 'DELETE');
+    assert.match(del.url, /user_id=eq\.user-2/);
+    assert.match(del.url, new RegExp(COMPANY_C));
+    assert.doesNotMatch(del.url, new RegExp(COMPANY_A));
   } finally {
     backend.restore();
   }

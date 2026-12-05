@@ -201,12 +201,11 @@ import { createClient } from '@supabase/supabase-js';
               title: freelaName(s.freelaId) + ' · ' + (s.funcao || '') + ' · ' + timeRange(s),
               onclick: e => { e.stopPropagation(); if (selectMode) toggleSel(s.id); else openShiftOrReplace(s.id); }},
             h('span', {class:'selmark'}, sel ? '✓' : ''),
-            h('div', {class:'wn ln'}, freelaName(s.freelaId)),
+            selectMode || isPast(s) ? null : confBadge(s),
+            h('div', {class:'wn', title: freelaName(s.freelaId)}, freelaName(s.freelaId)),
             h('div', {class:'wf ln'}, (s.funcao || 'sem função') + ' · ' + timeRange(s)),
             h('div', {class:'wh ln', style: s.valor == null && !isMiss(s) ? 'color:var(--warn)' : ''}, info),
-            isPast(s) && !selectMode ? attButtons(s) : h('div', {class:'conf2', style:'margin-top:auto'},
-              h('div', {class:'cl'}, confirmPill(s) || h('span', {class:'pill pend'}, '⏳ aguardando')),
-              selectMode ? null : h('div', {class:'att'}, confButtons(s))));
+            selectMode ? null : isPast(s) ? attButtons(s) : h('div', {class:'cseg'}, confButtons(s)));
         }),
         selectMode ? null : h('div', {class:'hintadd'}, '+ marcar'));
       body.addEventListener('click', () => { if (!selectMode) openDayModal(key); });
@@ -230,10 +229,21 @@ import { createClient } from '@supabase/supabase-js';
     renderCalendar(); showTab('calendario'); window.scrollTo(0, 0);
     toast('Marque ✓ Veio ou ✗ Faltou em cada freela');
   }
+  // ícones ShieldCheck / ShieldX (lucide), desenhados inline
+  const SHIELD = 'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z';
+  function shieldIcon(kind){
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    for (const [k, v] of Object.entries({viewBox:'0 0 24 24', width:'14', height:'14', fill:'none', stroke:'currentColor', 'stroke-width':'2', 'stroke-linecap':'round', 'stroke-linejoin':'round', 'aria-hidden':'true'})) svg.setAttribute(k, v);
+    const paths = kind === 'check' ? [SHIELD, 'm9 12 2 2 4-4'] : [SHIELD, 'm14.5 9.5-5 5', 'm9.5 9.5 5 5'];
+    for (const d of paths){ const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); svg.append(p); }
+    return svg;
+  }
   function attButtons(s){
-    const mk = (cls, v, label) => h('button', {type:'button', class: cls + (s.presenca === v ? ' on' : ''), title: label,
-      onclick: e => { e.stopPropagation(); setPresence(s.id, s.presenca === v ? null : v); }}, label);
-    return h('div', {class:'att'}, mk('yes', 'compareceu', '✓ Veio'), mk('no', 'faltou', '✗ Faltou'));
+    const mk = (cls, v, label, icon, tip) => h('button', {type:'button', class:'pbtn ' + cls + (s.presenca === v ? ' on' : ''), title: tip, 'aria-pressed': String(s.presenca === v),
+      onclick: e => { e.stopPropagation(); setPresence(s.id, s.presenca === v ? null : v); }}, h('span', null, label), shieldIcon(icon));
+    return h('div', {class:'patt' + (s.presenca ? ' decided' : '')},
+      mk('y', 'compareceu', 'Veio', 'check', 'Marcar que veio'), mk('n', 'faltou', 'Faltou', 'x', 'Marcar falta'));
   }
   async function setPresence(id, v){
     if (!db) return toast('Sem conexão com os dados');
@@ -956,9 +966,16 @@ import { createClient } from '@supabase/supabase-js';
 
   // ---------- confirmação manual ----------
   function confButtons(s){
-    const mk = (v, cls, label, tip) => h('button', {type:'button', class:'cbtn ' + cls + (s.confirmacao === v ? ' on' : ''), title: tip,
+    const mk = (v, cls, label, tip) => h('button', {type:'button', class: cls + (s.confirmacao === v ? ' on' : ''), title: tip, 'aria-pressed': String(s.confirmacao === v),
       onclick: e => { e.stopPropagation(); setConfirm(s.id, s.confirmacao === v ? null : v); }}, label);
-    return [mk('sim', 'y', '✓ vai', 'Marcar como confirmado'), mk('nao', 'n', '✗ não vai', 'Marcar que não vai')];
+    return [mk('sim', 'y', '✓ Vai', 'Marcar como confirmado'), mk('nao', 'n', '✗ Não vai', 'Marcar que não vai')];
+  }
+  // selo de status no canto do card: aguardando / confirmou / não vai
+  function confBadge(s){
+    const how = s.confirmacaoManual ? ' (marcado por você)' : ' (pelo link)';
+    if (s.confirmacao === 'sim') return h('span', {class:'cbadge ok', title:'Confirmou' + how}, '✓');
+    if (s.confirmacao === 'nao') return h('span', {class:'cbadge bad', title:'Não vai' + how}, '✗');
+    return h('span', {class:'cbadge pend', title:'Aguardando confirmação'}, '⏳');
   }
   async function setConfirm(id, v){
     if (!db) return toast('Sem conexão com os dados');
@@ -1855,6 +1872,8 @@ import { createClient } from '@supabase/supabase-js';
     el.textContent = message || '';
     el.classList.toggle('err', !!isError); el.classList.toggle('ok', !!isOk);
   }
+  let teamCompanies = [];   // companies where I'm admin (I can grant access to these)
+  let openAccess = null;    // userId whose company checklist is open
   async function teamCall(body){
     const response = await fetch('/api/team', {
       method:'POST',
@@ -1863,10 +1882,22 @@ import { createClient } from '@supabase/supabase-js';
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Não foi possível concluir a ação.');
-    if (result.members) renderTeam(result.members);
+    if (result.members) renderTeam(result);
     return result;
   }
-  function renderTeam(members){
+  function companyChecks(name, checkedIds, lockCurrent){
+    return teamCompanies.map(c => {
+      const current = c.id === companyId;
+      const checked = checkedIds.includes(c.id) || (lockCurrent && current);
+      return `<label class="co-check"><input type="checkbox" name="${name}" value="${esc(c.id)}"${checked ? ' checked' : ''}${lockCurrent && current ? ' disabled' : ''}> ${esc(c.name)}${current ? ' <small>(esta)</small>' : ''}</label>`;
+    }).join('');
+  }
+  function renderTeam({members, companies}){
+    teamCompanies = companies || [];
+    const multi = teamCompanies.length > 1;
+    // Invite form: also give access to my other companies right away.
+    $('teamInviteCompanies').classList.toggle('hidden', !multi);
+    if (multi) $('teamInviteCompanies').innerHTML = '<span class="sub">Acesso às empresas:</span>' + companyChecks('inviteCo', [], true);
     $('teamList').innerHTML = members.map(m => {
       const me = m.userId === activeUserId;
       const state = m.state === 'invited' ? '<span class="tag invited">Convite pendente</span>' : '';
@@ -1877,13 +1908,19 @@ import { createClient } from '@supabase/supabase-js';
             <option value="admin"${m.role === 'admin' ? ' selected' : ''}>Admin</option>
           </select>`;
       const actions = me ? '' :
+        (multi ? `<button type="button" class="btn sm" data-access="${esc(m.userId)}" aria-expanded="${openAccess === m.userId}">Empresas (${m.companyIds.length})</button>` : '') +
         (m.state === 'invited' ? `<button type="button" class="btn sm" data-resend="${esc(m.userId)}">Reenviar</button>` : '') +
         (m.role === 'admin' ? '' : `<button type="button" class="btn sm danger" data-remove="${esc(m.userId)}" data-email="${esc(m.email)}">Remover</button>`);
-      return `<div class="team-row"><div class="who"><b>${esc(m.name || m.email)}</b><span>${esc(m.email)}</span></div>${state}${role}${actions}</div>`;
+      const panel = !me && multi && openAccess === m.userId
+        ? `<div class="access-panel" data-panel="${esc(m.userId)}"><span class="sub">Empresas que ${esc(m.name || m.email)} acessa — liberado na hora, sem e-mail:</span>${companyChecks('accessCo', m.companyIds, true)}<div class="access-actions"><button type="button" class="btn sm" data-access-cancel>Cancelar</button><button type="button" class="btn sm primary" data-access-save="${esc(m.userId)}">Salvar</button></div></div>`
+        : '';
+      return `<div class="team-item"><div class="team-row"><div class="who"><b>${esc(m.name || m.email)} ${state}</b><span>${esc(m.email)}</span></div><div class="team-ctrl">${role}${actions}</div></div>${panel}</div>`;
     }).join('') || '<p class="sub">Ninguém na equipe ainda.</p>';
+    renderTeam.last = {members, companies};
   }
   $('teamBtn').addEventListener('click', async () => {
     openModal('teamModal');
+    openAccess = null;
     teamMessage('Carregando…');
     try { await teamCall({action:'list'}); teamMessage(''); }
     catch(err){ teamMessage(err.message,true); }
@@ -1893,16 +1930,36 @@ import { createClient } from '@supabase/supabase-js';
     const email = $('teamEmail').value.trim().toLowerCase();
     const name = $('teamName').value.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return teamMessage('Informe um e-mail válido.',true);
+    const companyIds = [...document.querySelectorAll('input[name="inviteCo"]:checked:not(:disabled)')].map(i => i.value);
     const btn = $('teamInviteBtn'); btn.disabled = true;
     teamMessage('Enviando convite…');
     try {
-      const result = await teamCall({action:'invite', email, name, role:$('teamRole').value});
+      const result = await teamCall({action:'invite', email, name, role:$('teamRole').value, companyIds});
       $('teamEmail').value = ''; $('teamName').value = ''; $('teamRole').value = 'member';
       teamMessage(result.message,false,true);
     } catch(err){ teamMessage(err.message,true); }
     finally { btn.disabled = false; }
   });
   $('teamList').addEventListener('click', async e => {
+    const access = e.target.closest('[data-access]');
+    if (access) {
+      openAccess = openAccess === access.dataset.access ? null : access.dataset.access;
+      return renderTeam(renderTeam.last);
+    }
+    if (e.target.closest('[data-access-cancel]')) { openAccess = null; return renderTeam(renderTeam.last); }
+    const save = e.target.closest('[data-access-save]');
+    if (save) {
+      const panel = save.closest('.access-panel');
+      const companyIds = [...panel.querySelectorAll('input[name="accessCo"]:checked')].map(i => i.value);
+      save.disabled = true;
+      teamMessage('Salvando acesso…');
+      try {
+        openAccess = null;
+        const result = await teamCall({action:'access', userId:save.dataset.accessSave, companyIds});
+        teamMessage(result.message,false,true);
+      } catch(err){ openAccess = save.dataset.accessSave; teamMessage(err.message,true); save.disabled = false; }
+      return;
+    }
     const resend = e.target.closest('[data-resend]'), remove = e.target.closest('[data-remove]');
     if (!resend && !remove) return;
     if (remove && !confirm('Remover o acesso de ' + remove.dataset.email + ' a esta empresa?')) return;
