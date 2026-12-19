@@ -1772,8 +1772,29 @@ import { createPonto } from './gestao-ponto.js';
   const teamCtx = {
     h, $, appendAll, toast, copy, hhmm, phoneFmt, phoneDigits, firstName, state,
     openModal, closeModal, handleWriteError, showTab, freelasOn, callFreela,
-    db: () => db, settings: () => companySettings(), who: () => senderName
+    db: () => db, settings: () => companySettings(), who: () => senderName,
+    isAdmin: () => isCompanyAdmin, saveSettings: saveCompanySettings, api: staffApi
   };
+  // Grava só as chaves informadas em settings da empresa (só admin: o banco recusa os demais).
+  async function saveCompanySettings(patch){
+    const c = companies.find(x => x.id === companyId);
+    if (!c) throw new Error('Empresa não encontrada');
+    const settings = Object.assign({}, c.settings, patch);
+    const {error} = await supabase.from('tratto_companies').update({settings}).eq('id', companyId);
+    if (error) throw error;
+    c.settings = settings;
+    renderAll();
+  }
+  async function staffApi(path, body){
+    const response = await fetch(path, {
+      method:'POST',
+      headers:{'Content-Type':'application/json', 'Authorization':'Bearer ' + await currentAccessToken()},
+      body:JSON.stringify(Object.assign({companyId}, body))
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Não foi possível concluir. Tente de novo.');
+    return result;
+  }
   const team = createTeam(teamCtx);
   const ponto = createPonto(teamCtx, team);
   teamCtx.monthStats = id => ponto.monthStats(id);

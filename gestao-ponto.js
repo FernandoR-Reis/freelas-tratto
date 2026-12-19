@@ -558,6 +558,179 @@ export function createPonto(ctx, team) {
         h('div', { class: 'spacer' }), h('span', { class: 'sub' }, 'Ajustes ficam registrados no histórico.')));
   }
 
+  // ---------- regras do ponto (admin) ----------
+  const options = (pairs, value) => { const s = h('select', null, pairs.map(([v, l]) => h('option', { value: String(v) }, l))); s.value = String(value); if (s.value !== String(value)) { s.append(h('option', { value: String(value) }, String(value))); s.value = String(value); } return s; };
+  const readOnlyNote = () => ctx.isAdmin() ? null : h('div', { class: 'pal' }, h('span', { class: 'ai' }, '🔒'), h('div', null, 'Só administradores da empresa podem mudar estas regras.'));
+  function rulesModal() {
+    const R = rules(), admin = ctx.isAdmin();
+    let local = R.local ? { ...R.local } : null;
+    let ips = R.ips.slice(), useWifi = ips.length > 0;
+    const end = h('input', { type: 'text', maxlength: '120', placeholder: 'ex.: Rua Exemplo, 123', value: local ? local.endereco : '' });
+    const coords = h('input', { type: 'text', inputmode: 'decimal', placeholder: '-22.90556, -47.06083', value: local ? local.lat + ', ' + local.lng : '' });
+    const geoMsg = h('div', { class: 'hint' });
+    const mapLink = h('a', { target: '_blank', rel: 'noopener', class: 'hint' });
+    const paintMap = () => {
+      const m = coords.value.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+      local = m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180 ? { lat: +m[1], lng: +m[2], endereco: end.value.trim() } : null;
+      mapLink.textContent = local ? 'Conferir no mapa ↗' : '';
+      if (local) mapLink.href = 'https://www.google.com/maps?q=' + local.lat + ',' + local.lng;
+    };
+    coords.addEventListener('input', paintMap);
+    const geoBtn = h('button', {
+      type: 'button', class: 'btn sm', onclick: () => {
+        if (!navigator.geolocation) { geoMsg.textContent = 'Este navegador não informa a localização.'; return; }
+        geoMsg.textContent = 'Buscando a localização…';
+        navigator.geolocation.getCurrentPosition(pos => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          coords.value = latitude.toFixed(6) + ', ' + longitude.toFixed(6); paintMap();
+          geoMsg.textContent = 'Precisão de ' + Math.round(accuracy) + ' m.' + (accuracy > 100 ? ' Está imprecisa: faça isto pelo celular, dentro do restaurante, ou cole as coordenadas do Google Maps.' : '');
+          geoMsg.classList.toggle('t-warn', accuracy > 100);
+        }, e => { geoMsg.textContent = e.code === 1 ? 'Permissão de localização negada no navegador.' : 'Não foi possível obter a localização. Tente de novo ou cole as coordenadas.'; },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+      }
+    }, '📍 Usar minha localização atual');
+    const raio = options([[50, '50 m'], [100, '100 m'], [150, '150 m'], [200, '200 m'], [300, '300 m'], [500, '500 m']], R.raio);
+    const tol = options([[0, 'Sem tolerância'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [20, '20 min'], [30, '30 min']], R.tol);
+    const antes = options([[0, 'Na hora do turno'], [5, '5 min antes'], [10, '10 min antes'], [15, '15 min antes'], [30, '30 min antes']], R.lembreteAntes);
+    const saida = options([[5, '5 min após o fim'], [15, '15 min após o fim'], [30, '30 min após o fim'], [60, '1h após o fim']], R.lembreteSaida);
+    const fora = options([['aprovar', 'Registra e manda para aprovação'], ['bloquear', 'Não deixa registrar']], R.foraRaio);
+    const wifi = h('input', { type: 'checkbox', checked: useWifi });
+    const ipBox = h('div', { class: 'ip-box' });
+    const drawIps = () => {
+      ipBox.textContent = '';
+      ipBox.classList.toggle('hidden', !wifi.checked);
+      ips.forEach((ip, i) => ipBox.append(h('div', { class: 'ip-row' }, h('code', null, ip), h('button', { type: 'button', class: 'btn sm', title: 'Remover', onclick: () => { ips.splice(i, 1); drawIps(); } }, '✕'))));
+      if (ips.length < 10) ipBox.append(h('button', {
+        type: 'button', class: 'btn sm addper', onclick: async e => {
+          const b = e.currentTarget; b.disabled = true;
+          try {
+            const r = await ctx.api('/api/staff', { action: 'myip' });
+            if (!r.ip) throw new Error('Não foi possível descobrir a rede.');
+            if (!ips.includes(r.ip)) ips.push(r.ip);
+            drawIps(); toast('Rede adicionada: ' + r.ip);
+          } catch (err2) { toast(err2.message); b.disabled = false; }
+        }
+      }, '+ Adicionar a rede em que estou agora'));
+      ipBox.append(h('div', { class: 'hint' }, 'Faça isso conectado ao Wi-Fi do restaurante. Se a operadora trocar o endereço da internet, adicione de novo.'));
+    };
+    wifi.addEventListener('change', drawIps);
+    const err = h('p', { class: 'auth-message err' });
+    const save = h('button', { type: 'button', class: 'btn primary', disabled: !admin }, 'Salvar');
+    save.addEventListener('click', async () => {
+      paintMap();
+      if (coords.value.trim() && !local) { err.textContent = 'Coordenadas inválidas. Use o formato "-22.90556, -47.06083".'; return; }
+      const ponto = {
+        local, raio: +raio.value, tolerancia: +tol.value, lembreteAntes: +antes.value, lembreteSaida: +saida.value,
+        foraRaio: fora.value, ips: wifi.checked ? ips : []
+      };
+      save.disabled = true;
+      try { await ctx.saveSettings({ ponto }); team.closeDyn(); toast('Regras do ponto salvas'); }
+      catch (e) { err.textContent = 'Não foi possível salvar. Tente de novo.'; save.disabled = false; }
+    });
+    const fld = (label, el, hint) => h('div', { class: 'field' }, h('label', null, label), el, hint ? h('div', { class: 'hint' }, hint) : null);
+    drawIps(); paintMap();
+    const box = team.openDyn('wide', h('h2', null, 'Regras do ponto'), readOnlyNote(),
+      h('h3', { class: 'fx-h3' }, 'Local do restaurante'),
+      h('div', { class: 'form-grid' },
+        fld('Endereço (só para identificar)', end),
+        fld('Coordenadas', coords, h('span', null, mapLink))),
+      h('div', { class: 'row', style: 'gap:8px;margin:-2px 0 4px' }, geoBtn), geoMsg,
+      h('div', { class: 'hint' }, 'Faça isso pelo celular, dentro do restaurante, para a localização sair precisa. Ou copie as coordenadas no Google Maps (toque e segure no local).'),
+      h('div', { class: 'fx-sec' }, h('div', { class: 'form-grid' },
+        fld('Raio aceito para bater ponto', raio, 'O GPS do celular erra uns metros; o sistema já dá uma folga pela precisão.'),
+        fld('Se estiver fora do raio', fora),
+        fld('Tolerância de atraso', tol),
+        fld('Lembrete antes do turno', antes),
+        fld('Lembrete de saída esquecida', saida))),
+      h('div', { class: 'fx-sec' }, h('label', { class: 'checkline' }, wifi, ' Também aceitar quem estiver no Wi-Fi do restaurante'),
+        h('div', { class: 'hint', style: 'margin:2px 0 8px' }, 'Útil quando o GPS falha dentro do salão ou da cozinha.'), ipBox),
+      err,
+      h('div', { class: 'actions' }, save, h('button', { type: 'button', class: 'btn', 'data-close': true }, admin ? 'Cancelar' : 'Fechar')));
+    if (!admin) box.querySelectorAll('input,select,.addper,#dynBox .btn.sm').forEach(x => { if (!x.hasAttribute('data-close')) x.disabled = true; });
+  }
+
+  // ---------- mínimo de pessoas por setor (admin) ----------
+  function cobRulesModal() {
+    const admin = ctx.isAdmin();
+    let list = cobRules().map(r => ({ ...r, dias: [...r.dias], min: { ...r.min } }));
+    const box = h('div', { class: 'rules' });
+    const newId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    function draw() {
+      box.textContent = '';
+      if (!list.length) box.append(h('div', { class: 'empty', style: 'padding:14px' }, 'Nenhuma regra ainda. Ex.: "Jantar de sexta e sábado, 19h às 23h: 2 na cozinha, 3 no salão, 1 no bar".'));
+      list.forEach((r, i) => {
+        const nome = h('input', { type: 'text', maxlength: '40', value: r.nome, class: 'rule-name' });
+        nome.addEventListener('input', () => { r.nome = nome.value; });
+        const ini = h('input', { type: 'time', value: r.ini }), fim = h('input', { type: 'time', value: r.fim });
+        ini.addEventListener('input', () => { r.ini = ini.value; });
+        fim.addEventListener('input', () => { r.fim = fim.value; });
+        box.append(h('div', { class: 'rule' },
+          h('div', { class: 'row' }, nome, h('button', { type: 'button', class: 'btn sm', title: 'Excluir regra', onclick: () => { list.splice(i, 1); draw(); } }, '✕')),
+          h('div', { class: 'row' },
+            h('div', { class: 'daypick' }, [1, 2, 3, 4, 5, 6, 0].map(w => h('button', {
+              type: 'button', class: r.dias.includes(w) ? 'on' : null, title: DIAS[w],
+              onclick: () => { r.dias = r.dias.includes(w) ? r.dias.filter(x => x !== w) : [...r.dias, w]; draw(); }
+            }, DIAS_CURTOS[w]))),
+            h('span', { class: 'sub' }, 'das'), ini, h('span', { class: 'sub' }, 'às'), fim),
+          h('div', { class: 'row' }, SETORES.map(s => {
+            const n = h('input', { type: 'number', min: '0', max: '50', value: String(r.min[s] || 0) });
+            n.addEventListener('input', () => { r.min[s] = Math.max(0, Math.min(50, Math.round(+n.value || 0))); });
+            return h('label', { class: 'minset' }, h('span', { class: 'tg ' + SK(s) }, s), n);
+          }))));
+      });
+    }
+    const err = h('p', { class: 'auth-message err' });
+    const save = h('button', { type: 'button', class: 'btn primary', disabled: !admin }, 'Salvar');
+    save.addEventListener('click', async () => {
+      err.textContent = '';
+      for (const r of list) {
+        r.nome = String(r.nome || '').trim();
+        const nm = r.nome || 'Regra sem nome';
+        if (!r.nome) { err.textContent = 'Dê um nome para cada regra (ex.: Almoço, Jantar).'; return; }
+        if (!r.dias.length) { err.textContent = nm + ': escolha pelo menos um dia da semana.'; return; }
+        if (!isTime(r.ini) || !isTime(r.fim) || r.ini === r.fim) { err.textContent = nm + ': confira o horário.'; return; }
+        if (!SETORES.some(s => r.min[s] > 0)) { err.textContent = nm + ': defina o mínimo de pelo menos um setor.'; return; }
+      }
+      save.disabled = true;
+      try {
+        await ctx.saveSettings({ cobertura: list.map(r => ({ id: r.id, nome: r.nome, dias: r.dias.slice().sort(), ini: r.ini, fim: r.fim, min: Object.fromEntries(SETORES.map(s => [s, r.min[s] || 0])) })) });
+        team.closeDyn(); toast('Mínimos salvos');
+      } catch (e) { err.textContent = 'Não foi possível salvar. Tente de novo.'; save.disabled = false; }
+    });
+    draw();
+    const dlg = team.openDyn('wide', h('h2', null, 'Mínimo de pessoas por setor'),
+      h('div', { class: 'sub', style: 'margin:-6px 0 12px' }, 'A escala avisa quando algum dia ficar abaixo disso'), readOnlyNote(),
+      box,
+      h('button', { type: 'button', class: 'btn sm addper', style: 'margin-top:10px', disabled: !admin, onclick: () => { list.push({ id: newId(), nome: 'Jantar', dias: [5, 6], ini: '19:00', fim: '23:00', min: { Cozinha: 1, 'Salão': 1, Bar: 0 } }); draw(); } }, '+ Nova regra'),
+      h('p', { class: 'note', style: 'margin:12px 0 0' }, 'Conta como presente quem está escalado durante todo o horário da regra, seja fixo ou freela do Calendário. Quem cobre só uma parte aparece no detalhe, mas não fecha o mínimo.'),
+      err,
+      h('div', { class: 'actions' }, save, h('button', { type: 'button', class: 'btn', 'data-close': true }, admin ? 'Cancelar' : 'Fechar')));
+    if (!admin) dlg.querySelectorAll('.rules input,.rules button').forEach(x => { x.disabled = true; });
+  }
+
+  // ---------- enviar a escala da semana ----------
+  async function sendWeek(ws) {
+    try {
+      const r = await ctx.api('/api/staff', { action: 'publish', weekStart: ws });
+      if (!r.people) toast('Ninguém da equipe ativou as notificações do ponto ainda');
+      else toast('Escala enviada para ' + r.people + ' pessoa' + (r.people > 1 ? 's' : ''));
+    } catch (e) { toast(e.message || 'Não foi possível enviar a escala agora'); }
+  }
+  function publishWeek(ws, gaps) {
+    const intro = h('div', { class: 'sub', style: 'margin:-6px 0 12px' }, 'Cada pessoa recebe no celular a própria escala da semana de ' + weekTitle(ws) + '. Só chega para quem abriu o link do ponto e ativou as notificações.');
+    const go = h('button', { type: 'button', class: 'btn primary', onclick: async () => { go.disabled = true; await sendWeek(ws); team.closeDyn(); } }, gaps.length ? 'Enviar mesmo assim' : 'Enviar');
+    team.openDyn('', h('h2', null, gaps.length ? 'A escala ainda tem buracos' : 'Enviar escala para a equipe'), intro,
+      gaps.length ? h('div', { class: 'pals' }, h('div', { class: 'sub' }, 'Pelos mínimos que você definiu, ainda falta gente em:'),
+        gaps.map(g => h('div', { class: 'pal bad' }, h('span', { class: 'ai' }, '👥'), h('div', null, h('b', null, dayName(g.d)), ' · ' + g.c.rule.nome + ' (' + g.c.rule.ini + '–' + g.c.rule.fim + '): ' + gapTxt(g.c))))) : null,
+      h('div', { class: 'actions' }, go, h('button', { type: 'button', class: 'btn', 'data-close': true }, gaps.length ? 'Voltar e ajustar' : 'Cancelar')));
+  }
+  ctx.openRules = rulesModal;
+  ctx.publishWeek = publishWeek;
+  const acts = $('pontoActions');
+  if (acts) acts.append(
+    h('button', { type: 'button', class: 'btn', title: 'Mínimo de pessoas por setor', onclick: cobRulesModal }, '👥 Mínimo por setor'),
+    h('button', { type: 'button', class: 'btn', title: 'Regras do ponto', onclick: rulesModal }, '⚙ Regras'));
+
   // ---------- render ----------
   function render() {
     const root = $('pontoBody'); if (!root) return;

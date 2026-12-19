@@ -689,3 +689,19 @@ table.egrid{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
   .pcal .day{min-height:56px;padding:4px;font-size:10px}
   .pcal .day .tm{display:none}
 }
+/* regras do ponto e mínimo por setor */
+.fx-h3{font-size:15px;margin:4px 0 8px}
+.ip-box{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.ip-row{display:flex;gap:8px;align-items:center}
+.ip-row code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:var(--chip);padding:3px 8px;border-radius:6px}
+.rules{display:flex;flex-direction:column;gap:10px}
+.rule{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.rule .row{gap:8px}
+.rule .rule-name{flex:1;width:auto;font-weight:700}
+.rule input[type=time]{width:110px}
+.daypick{display:flex;gap:4px;flex-wrap:wrap}
+.daypick button{font:inherit;font-size:12px;font-weight:700;min-width:40px;height:32px;padding:0 6px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--muted);cursor:pointer}
+.daypick button.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.minset{display:flex;align-items:center;gap:6px}
+.minset input{width:64px}
+@media (max-width:640px){ .p-actions{width:100%} .p-actions .btn{flex:1} }
