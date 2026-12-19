@@ -147,8 +147,8 @@ export default async function handler(req, res) {
       const allowed = new Set(companies.map(c => c.id));
       const wanted = pickCompanies(rawCompanyIds, allowed);
       if (!wanted) return res.status(403).json({ error: 'Você só pode liberar empresas em que é administrador.' });
-      if (!wanted.includes(companyId)) {
-        return res.status(400).json({ error: 'Para tirar o acesso a esta empresa, use Remover.' });
+      if (!wanted.length) {
+        return res.status(400).json({ error: 'Marque pelo menos uma empresa. Para tirar todo o acesso, use Remover.' });
       }
       const { data: current, error } = await admin.from('tratto_members')
         .select('company_id, role').eq('user_id', userId).in('company_id', [...allowed]);

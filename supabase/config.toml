@@ -241,15 +241,15 @@ port = 587
 user = "env(BREVO_SMTP_LOGIN)"
 pass = "env(BREVO_SMTP_KEY)"
 admin_email = "env(EMAIL_FROM)"
-sender_name = "Freelas Tratto"
+sender_name = "Turnô"
 
 # Uncomment to customize email template
 [auth.email.template.invite]
-subject = "Convite para o Freelas Tratto"
+subject = "Convite para o Turnô"
 content_path = "./supabase/templates/invite.html"
 
 [auth.email.template.recovery]
-subject = "Redefinir sua senha do Freelas Tratto"
+subject = "Redefinir sua senha do Turnô"
 content_path = "./supabase/templates/recovery.html"
 
 # Uncomment to customize notification email template

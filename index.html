@@ -2,14 +2,20 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Freelas Tratto</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Turnô</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#a8472f">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <main class="auth-screen" id="authScreen">
   <section class="auth-card">
-    <h1>Freelas <span>Tratto</span></h1>
+    <h1>Turn<span>ô</span></h1>
     <h2 class="auth-title hidden" id="authTitle">Criar nova senha</h2>
     <p class="sub" id="authIntro">Entre com o e-mail e a senha do seu convite.</p>
     <form class="auth-form" id="authForm" novalidate>
@@ -47,8 +53,8 @@
 <div class="app-shell hidden" id="appRoot">
 <aside class="sidebar" id="sidebar">
   <div class="sb-brand">
-    <span class="sb-logo" aria-hidden="true">FT</span>
-    <h1 class="sb-label">Freelas <span>Tratto</span></h1>
+    <span class="sb-logo" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M21 16 32 6.5 43 16"/><circle cx="32" cy="38.5" r="15"/><path d="M32 38.5V30.5M32 38.5l5.5 3.2"/></svg></span>
+    <h1 class="sb-label">Turn<span>ô</span></h1>
     <button class="sb-toggle" id="sbToggle" type="button" title="Minimizar menu" aria-label="Minimizar menu" aria-expanded="true">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M15.5 9.5 13 12l2.5 2.5"/></svg>
     </button>
@@ -58,9 +64,17 @@
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>
       <span class="sb-label">Calendário</span>
     </button>
-    <button data-tab="freelas" title="Freelas">
+    <button data-tab="equipes" title="Equipes">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18.5 14.8c1.7.8 2.8 2.6 3 5.2"/></svg>
-      <span class="sb-label">Freelas</span>
+      <span class="sb-label">Equipes</span>
+    </button>
+    <div class="sb-sub">
+      <button data-tab="fixos" title="Fixos"><span class="sb-label">Fixos</span><span class="n" id="nFixos"></span></button>
+      <button data-tab="freelas" title="Freelas"><span class="sb-label">Freelas</span><span class="n" id="nFreelas"></span></button>
+    </div>
+    <button data-tab="ponto" title="Ponto">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.8 1.8M9.5 2.5h5"/></svg>
+      <span class="sb-label">Ponto</span><span class="badge hidden" id="pontoBadge"></span>
     </button>
     <button data-tab="pagamentos" title="Pagamentos">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="13" rx="2.5"/><circle cx="12" cy="12.5" r="2.6"/><path d="M6 9.5v.01M18 15.5v.01"/></svg>
@@ -72,6 +86,10 @@
     </button>
   </nav>
   <div class="sb-foot">
+    <button class="sb-item" id="notifBtn" type="button" title="Notificações">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>
+      <span class="sb-label">Notificações</span><span class="badge hidden" id="notifDot">!</span>
+    </button>
     <button class="sb-item hidden" id="companyBtn" type="button" title="Empresa">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20.5V5.5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M14 9.5h5a1 1 0 0 1 1 1v10M2.5 20.5h19M7.5 8h3M7.5 11.5h3M7.5 15h3M17 13h.01M17 16.5h.01"/></svg>
       <span class="sb-label">Empresa</span>
@@ -130,6 +148,7 @@
   <section id="view-freelas" class="panel hidden">
     <div id="freelaIndex">
       <div class="row">
+        <div class="seg team-seg"><button type="button" data-team="fixos">Fixos <span class="n" data-count="fixos"></span></button><button type="button" data-team="freelas" class="on">Freelas <span class="n" data-count="freelas"></span></button></div>
         <input type="search" class="search" id="search" placeholder="Buscar por nome ou CPF…">
         <div class="seg" id="activeFilter">
           <button data-f="ativos" class="on">Ativos</button>
@@ -142,6 +161,39 @@
       <div class="list" id="freelaList"></div>
     </div>
     <div id="freelaDetail" class="hidden"></div>
+  </section>
+
+  <!-- FIXOS -->
+  <section id="view-fixos" class="panel hidden">
+    <div class="row">
+      <div class="seg team-seg"><button type="button" data-team="fixos" class="on">Fixos <span class="n" data-count="fixos"></span></button><button type="button" data-team="freelas">Freelas <span class="n" data-count="freelas"></span></button></div>
+      <input type="search" class="search" id="fxSearch" placeholder="Buscar pelo nome…">
+      <select id="fxSetor" class="auto" aria-label="Setor"><option value="">Todos os setores</option><option>Cozinha</option><option>Salão</option><option>Bar</option></select>
+      <div class="seg" id="fxActive">
+        <button data-f="ativos" class="on">Ativos</button>
+        <button data-f="inativos">Inativos</button>
+        <button data-f="todos">Todos</button>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn primary" id="addFixoBtn">+ Novo fixo</button>
+    </div>
+    <div class="fx-cards" id="fixoList"></div>
+  </section>
+
+  <!-- PONTO -->
+  <section id="view-ponto" class="hidden">
+    <div class="page-head">
+      <div class="t"><h2 class="pg-title">Ponto</h2><div class="sub">Escala, horários, pausas e faltas da equipe fixa</div></div>
+      <div class="spacer"></div>
+      <div class="seg" id="pontoTabs">
+        <button type="button" data-k="hoje">Hoje</button>
+        <button type="button" data-k="escala">Escala da semana</button>
+        <button type="button" data-k="mes">Mês</button>
+        <button type="button" data-k="pessoa">Por pessoa</button>
+      </div>
+      <div class="p-actions" id="pontoActions"></div>
+    </div>
+    <div id="pontoBody"></div>
   </section>
 
   <!-- PAGAMENTOS -->
@@ -254,7 +306,7 @@
     <h2 id="freelaModalTitle">Novo freela</h2>
     <div class="form-grid">
       <div class="field"><label for="fName">Nome completo</label><input type="text" id="fName" required autocomplete="off"></div>
-      <div class="field"><label for="fRole">Função padrão</label><select id="fRole"><option value="">—</option><option value="Salão">Salão</option><option value="Cozinha">Cozinha</option></select></div>
+      <div class="field"><label for="fRole">Função padrão</label><select id="fRole"><option value="">—</option><option value="Salão">Salão</option><option value="Cozinha">Cozinha</option><option value="Bar">Bar</option></select></div>
       <div class="field"><label for="fNick">Como aparece na escala do WhatsApp</label><input type="text" id="fNick" autocomplete="off" placeholder="ex.: GABI — se vazio, usa o 1º nome"></div>
       <div class="field"><label for="fPhone">Telefone para contato</label><input type="text" id="fPhone" required inputmode="tel" placeholder="(19) 99999-9999" maxlength="15" autocomplete="off"></div>
       <div class="field"><label for="fCpf">CPF</label><input type="text" id="fCpf" required inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="off"></div>
@@ -303,6 +355,7 @@
 
 <div class="selbar hidden" id="selBar">
   <b id="selCount">0 selecionados</b>
+  <button type="button" class="btn sm" id="selAll">Selecionar todos</button>
   <span class="sub">Mover para</span><input type="date" id="selDate"><button type="button" class="btn sm" id="selMove">Mover</button>
   <button type="button" class="btn sm danger" id="selDel">Apagar</button>
   <button type="button" class="btn sm" id="selCancel">Cancelar</button>
@@ -356,6 +409,13 @@
       <div class="field"><label for="coAnTo">Análises — para</label><input type="text" id="coAnTo" autocomplete="off"></div>
       <div class="field"><label for="coAnCc">Análises — cópia</label><input type="text" id="coAnCc" autocomplete="off"></div>
     </div>
+    <div class="sub" style="margin:14px 0 8px;padding-top:12px;border-top:1px solid var(--line)">Limite de gasto com freelas. Quem marcar acima do limite precisa escolher um motivo, e os gestores recebem um aviso.</div>
+    <div class="field"><label for="coLimit">Limite semanal (seg a dom)</label>
+      <div class="money-input"><span>R$</span><input type="text" id="coLimit" inputmode="numeric" autocomplete="off" placeholder="Sem limite"></div>
+      <div class="hint">Deixe vazio para não ter limite. Faltas não contam.</div></div>
+    <div class="field"><label>Motivos que a equipe pode escolher</label>
+      <div class="reason-checks" id="coReasons"></div>
+      <div class="hint">"Outro" pede uma explicação de quem marcar.</div></div>
     <p class="auth-message" id="companyMessage" role="status"></p>
     <div class="actions">
       <button type="submit" class="btn primary" id="companySave">Salvar</button>
@@ -417,7 +477,7 @@
     </div>
     <div class="hint" id="bInfo" style="margin-top:8px"></div>
     <div class="bulk-all" style="margin-top:10px">
-      <div><label>Função p/ todos</label><select id="bAllRole"><option value="">—</option><option>Cozinha</option><option>Salão</option></select></div>
+      <div><label>Função p/ todos</label><select id="bAllRole"><option value="">—</option><option>Cozinha</option><option>Salão</option><option>Bar</option></select></div>
       <div><label>Entrada</label><select id="bAllIn"></select></div>
       <div><label>Saída</label><select id="bAllOut"></select></div>
       <div><label>Valor</label><input type="number" id="bAllVal" min="0" step="0.01"></div>
@@ -432,6 +492,33 @@
 </div>
 
 <!-- Modal WhatsApp -->
+<div class="modal-bg" id="excessModal">
+  <form class="modal" id="excessForm">
+    <h2>💸 Acima do limite semanal</h2>
+    <div class="limit-box over" id="excessInfo"></div>
+    <div class="field"><label>Por que precisa passar do limite?</label><div class="reason-list" id="excessReasons" role="radiogroup"></div></div>
+    <div class="field hidden" id="excessNoteField"><label for="excessNote">Explique</label><textarea id="excessNote" rows="2" maxlength="300"></textarea></div>
+    <div class="actions">
+      <div class="spacer"></div>
+      <button type="button" class="btn" data-close>Cancelar</button>
+      <button type="submit" class="btn primary" id="excessOk">Confirmar e salvar</button>
+    </div>
+  </form>
+</div>
+<div class="modal-bg" id="notifModal">
+  <div class="modal">
+    <h2>Notificações</h2>
+    <p class="sub" style="margin-top:-6px">Receba um aviso neste aparelho quando um freela <b>confirmar</b>, <b>avisar que não vai</b> ou estiver <b>sem resposta</b> perto do turno, mesmo com o app fechado.</p>
+    <div class="notif-state" id="notifState"></div>
+    <div class="hint hidden" id="notifIos">No iPhone: toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>, abra o app por esse ícone e ative aqui.</div>
+    <div class="actions">
+      <button type="button" class="btn sm hidden" id="notifTest">Enviar teste</button>
+      <div class="spacer"></div>
+      <button type="button" class="btn" data-close>Fechar</button>
+      <button type="button" class="btn primary" id="notifToggle">Ativar neste aparelho</button>
+    </div>
+  </div>
+</div>
 <div class="modal-bg" id="waModal">
   <div class="modal fit" style="max-width:560px">
     <h2 id="waTitle">Confirmações da semana</h2>
@@ -444,6 +531,9 @@
     </div>
   </div>
 </div>
+
+<!-- Modal montado pelo team.js -->
+<div class="modal-bg" id="dynModal"><div class="modal" id="dynBox"></div></div>
 
 <div class="toast" id="toast"></div>
 <div class="tip" id="tip"></div>

@@ -49,6 +49,42 @@ Crie uma API key no Tally e configure no Vercel:
 
 O refresh manual busca até cinco páginas de 500 respostas concluídas, a partir dos últimos 45 dias.
 
+## Notificações para o gestor (push)
+
+Cada pessoa da equipe ativa em **Notificações** (menu lateral), aparelho por aparelho. Ela passa a receber, mesmo com o app fechado:
+
+- **✅ Freela confirmou** e **❌ Freela avisou que não vai**, assim que a resposta chega pelo link do Tally. Tocar no aviso de recusa abre a tela para marcar outra pessoa no lugar.
+- **⏳ Sem resposta**: turnos que começam nas próximas `REMINDER_HOURS` horas (padrão 24) sem resposta do freela. Cada turno gera só um aviso por pessoa escalada; se houver troca, conta de novo.
+
+No iPhone, o push só funciona com o app adicionado à **Tela de Início** (Compartilhar → Adicionar à Tela de Início), aberto por esse ícone.
+
+Como funciona: o Tally chama `/api/tally-webhook` a cada resposta. A rota confere a assinatura, lê a resposta pela API do Tally, grava a confirmação na escala e envia o push para todos os aparelhos ativos das pessoas da empresa. Os avisos ficam registrados em `tratto_notifications`, então nada é enviado duas vezes.
+
+Configuração:
+
+1. Aplique a migration `0008_push_notifications.sql`.
+2. Gere as chaves com `npx web-push generate-vapid-keys` e configure no Vercel `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (secreta), `TALLY_WEBHOOK_SECRET` e `CRON_SECRET` (valores aleatórios longos). Depois publique.
+3. No formulário do Tally, crie um webhook para `https://freelas-tratto.vercel.app/api/tally-webhook` com o *signing secret* igual a `TALLY_WEBHOOK_SECRET`.
+4. Agende o lembrete no Supabase (SQL Editor), trocando `<CRON_SECRET>`:
+
+```sql
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+select vault.create_secret('<CRON_SECRET>', 'tratto_cron_secret');
+select cron.schedule('tratto-reminders', '*/15 * * * *', $$
+  select net.http_get(
+    url := 'https://freelas-tratto.vercel.app/api/reminders',
+    headers := jsonb_build_object('Authorization', 'Bearer ' ||
+      (select decrypted_secret from vault.decrypted_secrets where name = 'tratto_cron_secret')));
+$$);
+```
+
+## Limite semanal de gasto
+
+Em **Empresa**, o administrador define o limite semanal (segunda a domingo) de gasto com freelas e a lista de motivos para passar dele. Faltas não contam no gasto.
+
+Quando alguém marca, edita ou move freelas e a semana passa do limite, o app pede um motivo da lista. Se o motivo for "Outro", pede também uma explicação. O motivo fica gravado nos turnos (campo `excesso`: motivo, explicação, quem marcou e quando), e o calendário mostra o consumo da semana e os motivos. Os gestores recebem um push por `/api/limit-alert`, rota que refaz a soma da semana com os dados do banco antes de avisar. Quem marcou não recebe o próprio aviso.
+
 ## Variáveis de ambiente
 
 Copie `.env.example` para `.env` no desenvolvimento local. As variáveis `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` são incluídas no frontend; use apenas a chave pública/anon com as políticas RLS habilitadas. `SUPABASE_URL` e `SUPABASE_ANON_KEY` são usadas pelas funções do servidor. Nunca configure uma chave `service_role` no navegador.

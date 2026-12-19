@@ -21,7 +21,7 @@ export function escapeHtml(value) {
 export async function sendEmail({ to, cc = [], subject, text, html }) {
   const apiKey = process.env.BREVO_API_KEY;
   const sender = process.env.EMAIL_FROM;
-  const senderName = process.env.EMAIL_FROM_NAME || 'Freelas Tratto';
+  const senderName = process.env.EMAIL_FROM_NAME || 'Turnô';
   if (!apiKey || !sender) throw new EmailError('A integração de e-mail ainda não está configurada.', 503);
   if (!isEmail(sender)) throw new EmailError('O remetente do e-mail não está configurado corretamente.', 503);
 

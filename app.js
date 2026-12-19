@@ -1,4 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
+import { createTeam } from './team.js';
+import { createPonto } from './gestao-ponto.js';
 
 (function(){
   const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
@@ -7,7 +9,7 @@ import { createClient } from '@supabase/supabase-js';
   const EMAIL_CC = ['joao.zippy@gmail.com', 'fernando.zippy4@gmail.com', 'pedrot.zippy@gmail.com'];
 
   // ---------- state ----------
-  const state = { freelas: {}, escalas: {}, envios: {}, confirmacoes: {}, recusas: {}, loadedF:false, loadedE:false };
+  const state = { freelas: {}, escalas: {}, envios: {}, confirmacoes: {}, recusas: {}, fixos: {}, turnos: {}, ponto: {}, loadedF:false, loadedE:false };
   let db = null;
   let supabase = null;
   // empresa aberta agora; cada empresa só enxerga os próprios dados
@@ -63,7 +65,7 @@ import { createClient } from '@supabase/supabase-js';
   const MES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
   function mondayKeyOf(dateStr){ return ymd(mondayOf(parse(dateStr))); }
   function mondayOf(d){ const x = new Date(d); x.setHours(0,0,0,0); return addDays(x, -((x.getDay()+6)%7)); }
-  const ROLES = ['Cozinha', 'Salão'];
+  const ROLES = ['Cozinha', 'Salão', 'Bar'];
   const TIMES = []; for (let i = 0; i < 96; i++) TIMES.push(pad(Math.floor(i/4)) + ':' + pad((i%4)*15));
   const DEFAULT_IN = '18:00', DEFAULT_OUT = '00:00', DEFAULT_VALUE = 120;
   const onlyDigits = s => String(s||'').replace(/\D/g, '');
@@ -84,8 +86,8 @@ import { createClient } from '@supabase/supabase-js';
   const isMiss = s => s.presenca === 'faltou';
   const cashPart = s => s.caixa ? (s.valor || 0) : Math.min(s.valor || 0, Math.max(0, Number(s.caixaValor) || 0));
   const transferPart = s => (s.valor || 0) - cashPart(s);
-  const roleRank = r => r === 'Salão' ? 0 : r === 'Cozinha' ? 1 : 2;
-  const roleCls = r => r === 'Salão' ? ' sal' : r === 'Cozinha' ? ' coz' : '';
+  const roleRank = r => r === 'Salão' ? 0 : r === 'Cozinha' ? 1 : r === 'Bar' ? 2 : 3;
+  const roleCls = r => r === 'Salão' ? ' sal' : r === 'Cozinha' ? ' coz' : r === 'Bar' ? ' bar' : '';
   const isActive = f => f && f.ativo !== false;
   function keyError(tipo, chave){
     const c = String(chave||'').trim(), d = onlyDigits(c);
@@ -138,19 +140,25 @@ import { createClient } from '@supabase/supabase-js';
   }
 
   // ---------- tabs ----------
-  const TABS = ['calendario','freelas','pagamentos','analises'];
+  // Equipes agrupa Fixos e Freelas; o botão "Equipes" abre a última das duas que foi usada.
+  const TABS = ['calendario','fixos','freelas','ponto','pagamentos','analises'];
+  const TEAM_TABS = ['fixos','freelas'];
+  let lastTeam = 'fixos';
+  try { const t = localStorage.getItem('turno.team'); if (TEAM_TABS.includes(t)) lastTeam = t; } catch(e){}
   function showTab(name){
+    if (name === 'equipes') name = lastTeam;
     if (!TABS.includes(name)) name = 'calendario';
-    TABS.forEach(t => {
-      $('view-'+t).classList.toggle('hidden', t !== name);
-      document.querySelector('[data-tab="'+t+'"]').classList.toggle('on', t === name);
-    });
+    if (TEAM_TABS.includes(name) && name !== lastTeam){ lastTeam = name; try { localStorage.setItem('turno.team', name); } catch(e){} }
+    TABS.forEach(t => $('view-'+t).classList.toggle('hidden', t !== name));
+    document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.classList.toggle('on',
+      b.dataset.tab === name || (b.dataset.tab === 'equipes' && TEAM_TABS.includes(name))));
     // Invite / password-reset links carry the session in the hash; leave it for Supabase to read.
     const authHash = /(access_token|error_code|error_description)=/.test(location.hash);
     if (!authHash && location.hash !== '#'+name) history.replaceState(null, '', '#'+name);
   }
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); });
   window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+  document.addEventListener('click', e => { const b = e.target.closest('button[data-team]'); if (b) showTab(b.dataset.team); });
   // barra lateral minimizável; a escolha fica salva neste navegador
   function setSidebarMini(mini){
     $('sidebar').classList.toggle('mini', mini);
@@ -168,6 +176,7 @@ import { createClient } from '@supabase/supabase-js';
     $('weekView').classList.toggle('hidden', calMode !== 'semana');
     $('monthView').classList.toggle('hidden', calMode !== 'mes');
     if (calMode === 'semana') renderWeek(); else renderMonth();
+    if (selectMode) updateSelBar();
   }
   $('calMode').addEventListener('click', e => {
     const b = e.target.closest('button[data-mode]'); if (!b) return;
@@ -196,9 +205,10 @@ import { createClient } from '@supabase/supabase-js';
       const body = h('div', {class:'wbody', title: selectMode ? '' : 'Marcar freela em ' + fmtDM(d)},
         items.map(s => {
           const sel = selected.has(s.id);
-          const info = isMiss(s) ? 'faltou' : s.valor == null ? 'sem valor' : money(s.valor) + (s.caixa ? ' · 💵 caixa' : cashPart(s) > 0 ? ' · 💵 ' + money(cashPart(s)) + ' caixa' : '');
+          const info = (isMiss(s) ? 'faltou' : s.valor == null ? 'sem valor' : money(s.valor) + (s.caixa ? ' · 💵 caixa' : cashPart(s) > 0 ? ' · 💵 ' + money(cashPart(s)) + ' caixa' : ''))
+            + (s.excesso ? ' · ⚠️' : '');
           return h('div', {class:'wcard' + roleCls(s.funcao) + (s.pago ? ' paid' : '') + (isMiss(s) ? ' miss' : '') + (sel ? ' selected' : '') + (s.confirmacao === 'nao' && !isPast(s) ? ' declined' : ''), role:'button', tabindex:'0',
-              title: freelaName(s.freelaId) + ' · ' + (s.funcao || '') + ' · ' + timeRange(s),
+              title: freelaName(s.freelaId) + ' · ' + (s.funcao || '') + ' · ' + timeRange(s) + (s.excesso ? '\n⚠️ Acima do limite: ' + s.excesso.motivo + (s.excesso.obs ? ' (' + s.excesso.obs + ')' : '') + ' · ' + (s.excesso.por || '') : ''),
               onclick: e => { e.stopPropagation(); if (selectMode) toggleSel(s.id); else openShiftOrReplace(s.id); }},
             h('span', {class:'selmark'}, sel ? '✓' : ''),
             selectMode || isPast(s) ? null : confBadge(s),
@@ -217,6 +227,7 @@ import { createClient } from '@supabase/supabase-js';
     wk.classList.toggle('selecting', selectMode);
     const decl = shiftsList().filter(x => x.data >= ymd(start) && x.data <= ymd(end) && x.confirmacao === 'nao' && !isPast(x)).length;
     const sum = $('weekSum'); sum.textContent = '';
+    const lb = limitBox(ymd(start)); if (lb) sum.append(lb);
     if (tot) sum.append(...[
       h('span', {class:'pill', style:'background:var(--chip)'}, tot + (tot > 1 ? ' freelas marcados' : ' freela marcado')),
       h('span', {class:'pill ok'}, yes + (yes === 1 ? ' compareceu' : ' compareceram')),
@@ -384,6 +395,89 @@ import { createClient } from '@supabase/supabase-js';
     updatePayHint();
     openModal('shiftModal');
   }
+  // ---------- limite semanal de gasto com freelas ----------
+  // O admin define o limite (seg a dom) e os motivos em Empresa. Quem marcar acima do limite
+  // escolhe um motivo; ele fica gravado no turno (campo excesso) e os gestores recebem um push.
+  const DEFAULT_REASONS = ['Evento ou reserva grande', 'Feriado ou data especial', 'Cobrir falta ou atestado', 'Funcionário de férias ou folga', 'Movimento acima do esperado', 'Outro'];
+  // Motivos que o admin pode ligar/desligar em Empresa (os padrões vêm marcados).
+  const REASON_CATALOG = ['Evento ou reserva grande', 'Feriado ou data especial', 'Cobrir falta ou atestado', 'Funcionário de férias ou folga',
+    'Movimento acima do esperado', 'Data comemorativa (Dia das Mães, Natal…)', 'Treinamento de freela novo', 'Delivery acima do esperado',
+    'Limpeza pesada ou inventário', 'Manutenção ou reforma', 'Outro'];
+  // Máscara de dinheiro: os dígitos entram como centavos (180000 → 1.800,00).
+  const fmtMoneyInput = n => Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function maskMoneyInput(el){ const d = el.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 10); el.value = d ? fmtMoneyInput(Number(d) / 100) : ''; }
+  const moneyInputValue = el => { const d = el.value.replace(/\D/g, ''); return d ? Number(d) / 100 : null; };
+  const companySettings = () => (companies.find(c => c.id === companyId) || {}).settings || {};
+  function weeklyLimit(){ const v = Number(companySettings().weeklyLimit); return v > 0 ? v : null; }
+  function limitReasons(){ const r = companySettings().overLimitReasons; return Array.isArray(r) && r.length ? r : DEFAULT_REASONS; }
+  const isOtherReason = r => /^outr[oa]s?\b/i.test(String(r || '').trim());
+  const shiftCost = s => isMiss(s) ? 0 : (Number(s.valor) || 0);
+  function weekSpend(wk){ return shiftsList().filter(s => mondayKeyOf(s.data) === wk).reduce((a, s) => a + shiftCost(s), 0); }
+  // Semanas que passam do limite com estas mudanças (turnos novos sem id, editados com id) e que ficam mais caras do que antes.
+  function weeksOverLimit(changed){
+    const limit = weeklyLimit(); if (!limit) return [];
+    const ids = new Set(changed.filter(x => x.id).map(x => x.id));
+    const weeks = [...new Set(changed.map(x => mondayKeyOf(x.data)))];
+    return weeks.map(wk => {
+      const base = shiftsList().filter(s => mondayKeyOf(s.data) === wk);
+      const before = base.reduce((a, s) => a + shiftCost(s), 0);
+      const after = base.filter(s => !ids.has(s.id)).reduce((a, s) => a + shiftCost(s), 0)
+        + changed.filter(x => mondayKeyOf(x.data) === wk).reduce((a, x) => a + shiftCost(x), 0);
+      return { wk, before, after, limit };
+    }).filter(w => w.after > w.limit && w.after > w.before);
+  }
+  const weekLabel = wk => { const m = parse(wk); return fmtDM(m) + ' a ' + fmtDM(addDays(m, 6)); };
+  let excessResolve = null;
+  // Pede o motivo. Resolve com o objeto excesso (para gravar no turno) ou null se cancelar.
+  function askExcess(weeks){
+    const w = weeks.reduce((a, b) => (b.after - b.limit > a.after - a.limit ? b : a));
+    $('excessInfo').textContent = '';
+    $('excessInfo').append(
+      h('div', {class:'lrow'}, h('span', null, 'Semana de ' + weekLabel(w.wk)), h('b', null, money(w.after) + ' de ' + money(w.limit))),
+      h('div', {class:'limit-bar'}, h('i', {style:'width:100%'})),
+      h('div', {class:'lwhy'}, 'Passa ' + money(w.after - w.limit) + ' do limite' + (weeks.length > 1 ? ' (e também em outra' + (weeks.length > 2 ? 's ' + (weeks.length - 1) + ' semanas' : ' semana') + ')' : '') + '.'));
+    const list = $('excessReasons'); list.textContent = '';
+    limitReasons().forEach((r, i) => list.append(h('label', null, h('input', {type:'radio', name:'excessReason', value: r, onchange: syncExcessNote}), r)));
+    $('excessNote').value = ''; syncExcessNote();
+    openModal('excessModal');
+    return new Promise(resolve => { excessResolve = data => resolve(data ? Object.assign(data, { semana: w.wk, total: w.after, limite: w.limit }) : null); });
+  }
+  function syncExcessNote(){
+    const r = (document.querySelector('input[name="excessReason"]:checked') || {}).value;
+    $('excessNoteField').classList.toggle('hidden', !isOtherReason(r));
+  }
+  function finishExcess(data){ const f = excessResolve; excessResolve = null; if (f) f(data); }
+  $('excessForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const motivo = (document.querySelector('input[name="excessReason"]:checked') || {}).value;
+    if (!motivo) return toast('Escolha o motivo');
+    const obs = $('excessNote').value.trim();
+    if (isOtherReason(motivo) && obs.length < 3) return toast('Explique o motivo');
+    closeModal('excessModal');
+    finishExcess({ motivo, obs: isOtherReason(motivo) ? obs : '', por: senderName, porId: activeUserId, em: new Date().toISOString() });
+  });
+  // Fechar a janela sem confirmar = cancelar o salvamento.
+  new MutationObserver(() => { if (!$('excessModal').classList.contains('open') && excessResolve) finishExcess(null); })
+    .observe($('excessModal'), { attributes: true, attributeFilter: ['class'] });
+  // Avisa os gestores (push). O servidor confere o limite com os dados do banco.
+  async function alertOverLimit(escalaIds){
+    try {
+      await fetch('/api/limit-alert', { method:'POST', headers:{'Content-Type':'application/json', 'Authorization':'Bearer ' + await currentAccessToken()},
+        body: JSON.stringify({ companyId, escalaIds }) });
+    } catch(e){}
+  }
+  function limitBox(wk){
+    const limit = weeklyLimit(); if (!limit) return null;
+    const spent = weekSpend(wk), pct = spent / limit;
+    const reasons = [...new Set(shiftsList().filter(s => mondayKeyOf(s.data) === wk && s.excesso && s.excesso.motivo)
+      .map(s => s.excesso.motivo + (s.excesso.obs ? ' (' + s.excesso.obs + ')' : '') + ' · ' + firstName(s.excesso.por || '')))];
+    return h('div', {class:'limit-box' + (spent > limit ? ' over' : pct >= 0.85 ? ' near' : '')},
+      h('div', {class:'lrow'}, h('span', null, 'Gasto da semana'), h('b', null, money(spent) + ' de ' + money(limit))),
+      h('div', {class:'limit-bar'}, h('i', {style:'width:' + Math.min(100, Math.round(pct * 100)) + '%'})),
+      spent > limit ? h('div', {class:'lwhy'}, '⚠️ ' + money(spent - limit) + ' acima do limite' + (reasons.length ? ' — ' + reasons.join('; ') : ''))
+        : h('div', {class:'lwhy'}, 'Restam ' + money(limit - spent)));
+  }
+
   $('shiftForm').addEventListener('click', e => { const b = e.target.closest('button[data-act]'); if (b) submitAct = b.dataset.act; });
   $('shiftForm').addEventListener('submit', async e => {
     e.preventDefault();
@@ -421,10 +515,18 @@ import { createClient } from '@supabase/supabase-js';
     if (confNew !== (prev.confirmacao || null)){ body.confirmacao = confNew; body.confirmacaoEm = new Date().toISOString(); body.confirmacaoManual = true; }
     else { if (prev.confirmacao !== undefined) body.confirmacao = prev.confirmacao; if (prev.confirmacaoEm) body.confirmacaoEm = prev.confirmacaoEm; if (prev.confirmacaoManual) body.confirmacaoManual = true; }
     if (prev.trocadoEm) body.trocadoEm = prev.trocadoEm;
+    const over = weeksOverLimit([{ id: editingShift, data, valor, presenca }]);
+    let newExcess = false;
+    if (over.length){
+      const excesso = await askExcess(over); if (!excesso) return;
+      body.excesso = excesso; newExcess = true;
+    } else if (prev.excesso && mondayKeyOf(prev.data) === mondayKeyOf(data)) body.excesso = prev.excesso;
     try {
+      let savedId = editingShift;
       if (editingShift) await db.collection('escalas').doc(editingShift).set(body);
-      else await db.collection('escalas').add(body);
-      toast('Escala salva');
+      else savedId = (await db.collection('escalas').add(body)).id;
+      if (newExcess) alertOverLimit([savedId]);
+      toast(newExcess ? 'Escala salva · gestores avisados do excesso' : 'Escala salva');
       if (act === 'again'){
         openShift(null, data);
         $('sFreela').focus();
@@ -531,6 +633,7 @@ import { createClient } from '@supabase/supabase-js';
   $('activeFilter').addEventListener('click', e => { const b = e.target.closest('button[data-f]'); if (!b) return; activeFilter = b.dataset.f;
     document.querySelectorAll('#activeFilter button').forEach(x => x.classList.toggle('on', x === b)); renderFreelas(); });
   $('addFreelaBtn').onclick = () => openFreela(null);
+
   function syncHolder(){ const on = $('fOther').checked; $('fHolderField').classList.toggle('hidden', !on); $('fHolderCpfField').classList.toggle('hidden', !on); $('fHolder').required = on; }
   $('fOther').addEventListener('change', syncHolder);
   function syncCashReq(){ const c = $('fCash').checked; $('fCpf').required = !c; $('fKey').required = !c; }
@@ -930,6 +1033,9 @@ import { createClient } from '@supabase/supabase-js';
     const n = selected.size;
     $('selCount').textContent = n + (n === 1 ? ' selecionado' : ' selecionados');
     $('selMove').disabled = !n; $('selDel').disabled = !n;
+    const vis = visibleShifts();
+    $('selAll').textContent = vis.length && vis.every(s => selected.has(s.id)) ? 'Limpar seleção'
+      : 'Selecionar todos' + (vis.length ? ' (' + vis.length + ')' : '');
   }
   $('selBtn').onclick = () => setSelectMode(!selectMode);
   $('selCancel').onclick = () => setSelectMode(false);
@@ -939,13 +1045,18 @@ import { createClient } from '@supabase/supabase-js';
     const to = $('selDate').value; if (!to) return toast('Escolha o dia de destino');
     const paid = blockedPaid(); if (paid.length) return toast(paid.length + ' já foi pago por Pix — desmarque o pagamento antes de mover');
     const ids = [...selected]; let ok = 0;
+    const moving = ids.filter(id => state.escalas[id] && state.escalas[id].data !== to);
+    const over = weeksOverLimit(moving.map(id => ({ ...state.escalas[id], id, data: to, presenca: null })));
+    let excesso = null;
+    if (over.length){ excesso = await askExcess(over); if (!excesso) return; }
     $('selMove').disabled = true;
     try {
       for (const id of ids){
         const s = state.escalas[id]; if (!s || s.data === to) { ok++; continue; }
-        await db.collection('escalas').doc(id).update({ data: to, presenca: null, presencaEm: null, atualizado: new Date().toISOString() });
+        await db.collection('escalas').doc(id).update({ data: to, presenca: null, presencaEm: null, atualizado: new Date().toISOString(), ...(excesso ? { excesso } : {}) });
         ok++;
       }
+      if (excesso) alertOverLimit(moving);
       toast(ok + (ok === 1 ? ' freela movido' : ' freelas movidos') + ' para ' + DIA[parse(to).getDay()].toLowerCase() + ' ' + fmtDM(parse(to)));
       if (calMode === 'semana') viewWeek = mondayOf(parse(to)); else viewMonth = new Date(parse(to).getFullYear(), parse(to).getMonth(), 1);
       setSelectMode(false);
@@ -958,10 +1069,28 @@ import { createClient } from '@supabase/supabase-js';
     const n = selected.size;
     if (!delArmSel){ delArmSel = true; $('selDel').textContent = 'Confirmar: apagar ' + n; setTimeout(() => { delArmSel = false; $('selDel').textContent = 'Apagar'; }, 3500); return; }
     delArmSel = false; $('selDel').textContent = 'Apagar';
+    const ids = [...selected]; $('selDel').disabled = true;
     try {
-      for (const id of [...selected]) await db.collection('escalas').doc(id).delete();
+      // uma única operação por lote de 100, em vez de uma escala por vez
+      for (let i = 0; i < ids.length; i += 100){
+        const {error} = await supabase.from('tratto_documents').delete().eq('company_id', companyId).eq('collection', 'escalas').in('id', ids.slice(i, i + 100));
+        if (error) throw error;
+      }
       toast(n + (n === 1 ? ' freela apagado' : ' freelas apagados')); setSelectMode(false);
-    } catch(err){ handleWriteError(err); }
+    } catch(err){ handleWriteError(err); $('selDel').disabled = false; }
+  };
+  // Escalas do período na tela (semana ou mês).
+  function visibleShifts(){
+    const [a, b] = calMode === 'semana' ? [ymd(viewWeek), ymd(addDays(viewWeek, 6))]
+      : [ymd(viewMonth), ymd(new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 0))];
+    return shiftsList().filter(s => s.data >= a && s.data <= b);
+  }
+  $('selAll').onclick = () => {
+    const list = visibleShifts();
+    const all = list.length && list.every(s => selected.has(s.id));
+    list.forEach(s => all ? selected.delete(s.id) : selected.add(s.id));
+    if (!list.length) toast(calMode === 'semana' ? 'Nenhum freela nesta semana' : 'Nenhum freela neste mês');
+    updateSelBar(); renderCalendar();
   };
 
   // ---------- confirmação manual ----------
@@ -1103,17 +1232,21 @@ import { createClient } from '@supabase/supabase-js';
     const ids = Object.keys(bulkSel); if (!ids.length) return;
     const missing = ids.filter(id => !bulkSel[id].funcao);
     if (missing.length) return toast('Escolha a função de: ' + missing.map(id => firstName(freelaName(id))).join(', '));
+    const over = weeksOverLimit(ids.map(id => ({ data: date, valor: bulkSel[id].valor })));
+    let excesso = null;
+    if (over.length){ excesso = await askExcess(over); if (!excesso) return; }
     $('bSave').disabled = true; $('bSave').textContent = 'Salvando…';
-    const now = new Date().toISOString(); let ok = 0;
+    const now = new Date().toISOString(); let ok = 0; const created = [];
     try {
       for (const id of ids){
         const x = bulkSel[id];
-        await db.collection('escalas').add({ freelaId: id, data: date, inicio: x.inicio, fim: x.fim, valor: x.valor, funcao: x.funcao, presenca: null, pagTerceiro: null,
-          caixa: !!x.caixa, pago: !!x.caixa, pagoEm: x.caixa ? now : null, atualizado: now });
-        ok++; delete bulkSel[id];
+        const ref = await db.collection('escalas').add({ freelaId: id, data: date, inicio: x.inicio, fim: x.fim, valor: x.valor, funcao: x.funcao, presenca: null, pagTerceiro: null,
+          caixa: !!x.caixa, pago: !!x.caixa, pagoEm: x.caixa ? now : null, atualizado: now, ...(excesso ? { excesso } : {}) });
+        created.push(ref.id); ok++; delete bulkSel[id];
       }
-      closeModal('bulkModal'); toast(ok + (ok === 1 ? ' freela marcado' : ' freelas marcados') + ' em ' + fmtDM(parse(date)));
-    } catch(err){ handleWriteError(err); renderBulk(); if (ok) toast(ok + ' salvos; os outros não — tente de novo'); }
+      if (excesso) alertOverLimit(created);
+      closeModal('bulkModal'); toast(ok + (ok === 1 ? ' freela marcado' : ' freelas marcados') + ' em ' + fmtDM(parse(date)) + (excesso ? ' · gestores avisados do excesso' : ''));
+    } catch(err){ handleWriteError(err); renderBulk(); if (ok) toast(ok + ' salvos; os outros não — tente de novo'); if (excesso && created.length) alertOverLimit(created); }
   });
 
   // ---------- escala para WhatsApp ----------
@@ -1301,6 +1434,85 @@ import { createClient } from '@supabase/supabase-js';
   $('waRefresh').onclick = () => syncTally(true);
   // busca respostas ao abrir e a cada 2 minutos com a página visível
   setInterval(() => { if (document.visibilityState === 'visible') syncTally(false); }, 120000);
+
+  // ---------- notificações push (confirmou / não vai / sem resposta) ----------
+  const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const swReady = pushSupported ? navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).catch(() => null) : Promise.resolve(null);
+  async function pushApi(body){
+    const response = await fetch('/api/push', {
+      method:'POST', headers:{'Content-Type':'application/json', 'Authorization':'Bearer ' + await currentAccessToken()}, body: JSON.stringify(body)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Não foi possível concluir. Tente de novo.');
+    return result;
+  }
+  async function currentPushSub(){ const reg = await swReady; return reg ? reg.pushManager.getSubscription() : null; }
+  function b64ToBytes(b64){ const s = atob((b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); }
+  async function renderNotif(){
+    const st = $('notifState'), toggle = $('notifToggle'), test = $('notifTest');
+    const sub = await currentPushSub();
+    const perm = pushSupported ? Notification.permission : 'unsupported';
+    $('notifIos').classList.toggle('hidden', !(isIos && !isStandalone));
+    $('notifDot').classList.toggle('hidden', !(pushSupported && !sub && perm !== 'denied'));
+    test.classList.toggle('hidden', !sub);
+    toggle.classList.toggle('hidden', !pushSupported || perm === 'denied');
+    toggle.textContent = sub ? 'Desativar neste aparelho' : 'Ativar neste aparelho';
+    toggle.className = 'btn ' + (sub ? '' : 'primary');
+    let cls = '', text;
+    if (!pushSupported) { cls = 'warn'; text = isIos && !isStandalone ? 'Para receber no iPhone, adicione o app à Tela de Início primeiro.' : 'Este navegador não aceita notificações.'; }
+    else if (perm === 'denied') { cls = 'warn'; text = 'As notificações estão bloqueadas para este site. Libere nas configurações do navegador e volte aqui.'; }
+    else if (sub) { cls = 'on'; text = '🔔 Ativas neste aparelho.'; }
+    else text = 'Desativadas neste aparelho.';
+    st.className = 'notif-state' + (cls ? ' ' + cls : ''); st.textContent = text;
+  }
+  $('notifBtn').onclick = () => { renderNotif(); openModal('notifModal'); };
+  $('notifToggle').onclick = async () => {
+    const btn = $('notifToggle'); btn.disabled = true;
+    try {
+      const sub = await currentPushSub();
+      if (sub) {
+        await pushApi({ action:'unsubscribe', endpoint: sub.endpoint }).catch(() => {});
+        await sub.unsubscribe();
+        toast('Notificações desativadas');
+      } else {
+        if (await Notification.requestPermission() !== 'granted') throw new Error('Permissão de notificação negada.');
+        const reg = await swReady; if (!reg) throw new Error('Não foi possível preparar as notificações neste navegador.');
+        const { publicKey } = await pushApi({ action:'key' });
+        const created = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+        await pushApi({ action:'subscribe', subscription: created.toJSON() });
+        toast('Notificações ativadas 🔔');
+      }
+    } catch (err) { toast(err.message || 'Não foi possível alterar as notificações.'); }
+    btn.disabled = false; renderNotif();
+  };
+  $('notifTest').onclick = async () => {
+    const sub = await currentPushSub(); if (!sub) return renderNotif();
+    try { await pushApi({ action:'test', endpoint: sub.endpoint }); toast('Teste enviado'); }
+    catch (err) { toast(err.message); renderNotif(); }
+  };
+  // Ao entrar, liga este aparelho à conta atual (caso outra pessoa tenha usado o mesmo navegador).
+  async function refreshPushOwner(){
+    const sub = await currentPushSub().catch(() => null);
+    if (sub) pushApi({ action:'subscribe', subscription: sub.toJSON() }).catch(() => {});
+    renderNotif();
+  }
+  // Toque na notificação: ?empresa=<id>&escala=<id> abre a empresa e o turno.
+  const deepLink = (() => { const q = new URLSearchParams(location.search); return { empresa: q.get('empresa'), escala: q.get('escala') }; })();
+  if (deepLink.empresa || deepLink.escala) history.replaceState(null, '', location.pathname + location.hash);
+  function openDeepShift(){
+    const id = deepLink.escala; if (!id) return; deepLink.escala = null;
+    const s = state.escalas[id]; if (!s) return toast('Esse turno não existe mais.');
+    calMode = 'semana'; viewWeek = mondayOf(parse(s.data)); renderCalendar(); showTab('calendario');
+    openShiftOrReplace(id);
+  }
+  if (pushSupported) navigator.serviceWorker.addEventListener('message', e => {
+    if (!e.data || e.data.type !== 'open-url') return;
+    const q = new URL(e.data.url).searchParams;
+    if (q.get('empresa') && q.get('empresa') !== companyId) { try { localStorage.setItem('tratto.company', q.get('empresa')); } catch(err){} location.href = e.data.url; return; }
+    deepLink.escala = q.get('escala'); if (state.loadedE) openDeepShift();
+  });
   $('waGroupBtn').onclick = () => {
     const ws = waWeekStart(), txt = buildWhatsApp(ws);
     $('wgTitle').textContent = 'Escala de ' + fmtDM(ws) + ' a ' + fmtDM(addDays(ws, 6));
@@ -1346,7 +1558,7 @@ import { createClient } from '@supabase/supabase-js';
   }
   const SVGNS = 'http://www.w3.org/2000/svg';
   function sv(tag, attrs){ const el = document.createElementNS(SVGNS, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); return el; }
-  function roleColor(r){ return r === 'Cozinha' ? 'var(--c-coz)' : r === 'Salão' ? 'var(--c-sal)' : 'var(--c-out)'; }
+  function roleColor(r){ return r === 'Cozinha' ? 'var(--c-coz)' : r === 'Salão' ? 'var(--c-sal)' : r === 'Bar' ? 'var(--c-bar)' : 'var(--c-out)'; }
   function pieChart(rows, total){
     const svg = sv('svg', {viewBox:'0 0 200 200', role:'img', 'aria-label':'Pizza do valor por função'});
     const data = rows.filter(r => r.value > 0);
@@ -1542,7 +1754,39 @@ import { createClient } from '@supabase/supabase-js';
     else toast('Não foi possível salvar — tente de novo');
   }
 
-  function renderAll(){ renderCalendar(); renderFreelas(); renderPayments(); renderAnalises(); }
+  function renderAll(){ renderCalendar(); renderFreelas(); renderPayments(); renderAnalises(); renderTeam(); }
+
+  // ---------- equipe fixa (team.js) ----------
+  // Freelas marcados no Calendário também contam para o mínimo por setor.
+  function freelasOn(date){
+    return shiftsList().filter(s => s.data === date && !isMiss(s) && s.confirmacao !== 'nao' && s.funcao && /^\d\d:\d\d$/.test(s.inicio || '') && /^\d\d:\d\d$/.test(s.fim || '') && s.inicio !== s.fim)
+      .map(s => ({ nome: freelaName(s.freelaId), setor: s.funcao, per: [{ini: s.inicio, fim: s.fim}], h: s.inicio + '–' + s.fim, freela: true }));
+  }
+  // Abre o Calendário já marcando um freela no dia e na função que está faltando.
+  function callFreela(date, role){
+    closeModal('dynModal');
+    showTab('calendario');
+    openShift(null, date);
+    fillRoles(ROLES.includes(role) ? role : '');
+  }
+  const teamCtx = {
+    h, $, appendAll, toast, copy, hhmm, phoneFmt, phoneDigits, firstName, state,
+    openModal, closeModal, handleWriteError, showTab, freelasOn, callFreela,
+    db: () => db, settings: () => companySettings(), who: () => senderName
+  };
+  const team = createTeam(teamCtx);
+  const ponto = createPonto(teamCtx, team);
+  teamCtx.monthStats = id => ponto.monthStats(id);
+  teamCtx.openPerson = id => ponto.openPerson(id);
+  // "Hoje" mostra atrasos e quem está em pausa: atualiza a cada minuto enquanto está aberto
+  setInterval(() => { if (db && !$('view-ponto').classList.contains('hidden') && !$('dynModal').classList.contains('open')) ponto.render(); }, 60000);
+  function renderTeam(){
+    team.renderFixos();
+    ponto.render();
+    const n = { fixos: team.counts().fixos, freelas: Object.values(state.freelas).filter(isActive).length };
+    $('nFixos').textContent = n.fixos || ''; $('nFreelas').textContent = n.freelas || '';
+    document.querySelectorAll('[data-count]').forEach(el => { el.textContent = n[el.dataset.count] || ''; });
+  }
 
   // ---------- init ----------
   showTab(location.hash.slice(1));
@@ -1566,7 +1810,7 @@ import { createClient } from '@supabase/supabase-js';
     }
     return response.json();
   }
-  const COLLECTIONS = ['freelas','escalas','recusas','confirmacoes','envios','links'];
+  const COLLECTIONS = ['freelas','escalas','recusas','confirmacoes','envios','links','fixos','turnos','ponto'];
   // Every read and write is scoped to one company. The database (RLS) enforces the same
   // rule, so even a tampered browser cannot read or change another company's documents.
   function createDb(client, company){
@@ -1657,7 +1901,7 @@ import { createClient } from '@supabase/supabase-js';
       : forgot ? 'Informe seu e-mail para receber um link de nova senha.'
       : signup ? 'Cadastre sua empresa. Você vai receber um e-mail para criar a senha e será o administrador.'
       : newco ? 'Sua conta não participa de nenhuma empresa. Crie a sua ou peça um convite ao administrador de uma empresa.'
-      : linkType === 'invite' ? 'Bem-vindo! Defina a senha que você vai usar para entrar no Freelas Tratto.'
+      : linkType === 'invite' ? 'Bem-vindo! Defina a senha que você vai usar para entrar no Turnô.'
       : 'Digite a nova senha duas vezes para confirmar.';
     $('authPassword').value = ''; $('authConfirm').value = '';
     showAuthMessage('');
@@ -1736,6 +1980,10 @@ import { createClient } from '@supabase/supabase-js';
     }
     let saved = null;
     try { saved = localStorage.getItem('tratto.company'); } catch(e){}
+    if (deepLink.empresa && companies.some(c => c.id === deepLink.empresa)){
+      saved = deepLink.empresa;
+      try { localStorage.setItem('tratto.company', saved); } catch(e){}
+    }
     const current = companies.find(c => c.id === saved) || companies[0];
     companyId = current.id; companyName = current.name; isCompanyAdmin = current.role === 'admin';
     renderCompanyPicker();
@@ -1747,6 +1995,7 @@ import { createClient } from '@supabase/supabase-js';
     appRoot.classList.remove('hidden');
     db = createDb(supabase, companyId);
     renderAll();
+    refreshPushOwner();
     const timer = setTimeout(() => setStatus('Os dados estão demorando para carregar…', true), 10000);
     let gotF = false, gotE = false;
     const done = () => { if (gotF && gotE){ clearTimeout(timer); setStatus(''); } };
@@ -1762,6 +2011,7 @@ import { createClient } from '@supabase/supabase-js';
       if (!window.__tallySynced && !snap.metadata.fromCache){ window.__tallySynced = true; setTimeout(() => syncTally(false), 800); }
       if (!snap.metadata.fromCache){ gotE = true; done(); }
       renderAll();
+      if (deepLink.escala) openDeepShift();
     }, err => { clearTimeout(timer); setStatus('Erro ao carregar escalas.', true); }));
     subscriptionCleanups.push(db.collection('recusas').onSnapshot(snap => {
       const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x && x.freelaId) m[d.id] = x; });
@@ -1771,6 +2021,16 @@ import { createClient } from '@supabase/supabase-js';
       const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x && typeof x.enviadoEm === 'string') m[d.id] = x.enviadoEm; });
       state.confirmacoes = m; if ($('waModal').classList.contains('open')) renderWaList();
     }, err => setStatus('Erro ao carregar confirmações.',true)));
+    const docMap = (snap, ok) => { const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x && ok(x)) m[d.id] = x; }); return m; };
+    subscriptionCleanups.push(db.collection('fixos').onSnapshot(snap => {
+      state.fixos = docMap(snap, x => typeof x.nome === 'string'); renderTeam();
+    }, err => setStatus('Erro ao carregar a equipe fixa.', true)));
+    subscriptionCleanups.push(db.collection('turnos').onSnapshot(snap => {
+      state.turnos = docMap(snap, x => typeof x.fixoId === 'string' && typeof x.data === 'string'); renderTeam();
+    }, err => setStatus('Erro ao carregar a escala.', true)));
+    subscriptionCleanups.push(db.collection('ponto').onSnapshot(snap => {
+      state.ponto = docMap(snap, x => typeof x.fixoId === 'string' && typeof x.data === 'string'); renderTeam();
+    }, err => setStatus('Erro ao carregar o ponto.', true)));
     subscriptionCleanups.push(db.collection('envios').onSnapshot(snap => {
       const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x && typeof x.enviadoEm === 'string') m[d.id] = x; });
       state.envios = m; renderPayments();
@@ -1912,7 +2172,7 @@ import { createClient } from '@supabase/supabase-js';
         (m.state === 'invited' ? `<button type="button" class="btn sm" data-resend="${esc(m.userId)}">Reenviar</button>` : '') +
         (m.role === 'admin' ? '' : `<button type="button" class="btn sm danger" data-remove="${esc(m.userId)}" data-email="${esc(m.email)}">Remover</button>`);
       const panel = !me && multi && openAccess === m.userId
-        ? `<div class="access-panel" data-panel="${esc(m.userId)}"><span class="sub">Empresas que ${esc(m.name || m.email)} acessa — liberado na hora, sem e-mail:</span>${companyChecks('accessCo', m.companyIds, true)}<div class="access-actions"><button type="button" class="btn sm" data-access-cancel>Cancelar</button><button type="button" class="btn sm primary" data-access-save="${esc(m.userId)}">Salvar</button></div></div>`
+        ? `<div class="access-panel" data-panel="${esc(m.userId)}"><span class="sub">Empresas que ${esc(m.name || m.email)} acessa — liberado na hora, sem e-mail:</span>${companyChecks('accessCo', m.companyIds, false)}<div class="access-actions"><button type="button" class="btn sm" data-access-cancel>Cancelar</button><button type="button" class="btn sm primary" data-access-save="${esc(m.userId)}">Salvar</button></div></div>`
         : '';
       return `<div class="team-item"><div class="team-row"><div class="who"><b>${esc(m.name || m.email)} ${state}</b><span>${esc(m.email)}</span></div><div class="team-ctrl">${role}${actions}</div></div>${panel}</div>`;
     }).join('') || '<p class="sub">Ninguém na equipe ainda.</p>';
@@ -1951,6 +2211,11 @@ import { createClient } from '@supabase/supabase-js';
     if (save) {
       const panel = save.closest('.access-panel');
       const companyIds = [...panel.querySelectorAll('input[name="accessCo"]:checked')].map(i => i.value);
+      if (!companyIds.length) return teamMessage('Marque pelo menos uma empresa. Para tirar todo o acesso, use Remover.', true);
+      if (!companyIds.includes(companyId)) {
+        const who = (renderTeam.last.members.find(m => m.userId === save.dataset.accessSave) || {}).email || 'esta pessoa';
+        if (!confirm(`Tirar o acesso de ${who} a ${companyName}? A pessoa sai da equipe desta empresa.`)) return;
+      }
       save.disabled = true;
       teamMessage('Salvando acesso…');
       try {
@@ -1993,7 +2258,7 @@ import { createClient } from '@supabase/supabase-js';
     companies.forEach(c => sel.append(h('option', {value:c.id}, c.name)));
     sel.append(h('option', {value:'__new'}, '＋ Nova empresa…'));
     sel.value = companyId;
-    document.title = companyName + ' · Freelas Tratto';
+    document.title = companyName + ' · Turnô';
   }
   $('companySelect').addEventListener('change', e => {
     const v = e.target.value;
@@ -2025,9 +2290,16 @@ import { createClient } from '@supabase/supabase-js';
     $('coName').value = c.name;
     $('coPayTo').value = join(s.paymentTo); $('coPayCc').value = join(s.paymentCc);
     $('coAnTo').value = join(s.analysisTo); $('coAnCc').value = join(s.analysisCc);
+    $('coLimit').value = Number(s.weeklyLimit) > 0 ? fmtMoneyInput(s.weeklyLimit) : '';
+    const active = Array.isArray(s.overLimitReasons) && s.overLimitReasons.length ? s.overLimitReasons : DEFAULT_REASONS;
+    const box = $('coReasons'); box.textContent = '';
+    // catálogo + algum motivo antigo salvo que não esteja no catálogo
+    [...REASON_CATALOG.filter(r => !isOtherReason(r)), ...active.filter(r => !REASON_CATALOG.includes(r) && !isOtherReason(r)), 'Outro']
+      .forEach(r => box.append(h('label', null, h('input', {type:'checkbox', name:'coReason', value:r, checked: active.includes(r) || (isOtherReason(r) && active.some(isOtherReason))}), r)));
     formMessage('companyMessage', '');
     openModal('companyModal');
   });
+  $('coLimit').addEventListener('input', e => maskMoneyInput(e.target));
   $('companyForm').addEventListener('submit', async e => {
     e.preventDefault();
     const c = companies.find(x => x.id === companyId); if (!c) return;
@@ -2041,6 +2313,12 @@ import { createClient } from '@supabase/supabase-js';
       if (bad) return formMessage('companyMessage', 'E-mail inválido: ' + bad, true);
       settings[key] = list;
     }
+    const limit = moneyInputValue($('coLimit'));
+    if (limit != null && !(limit > 0 && limit <= 10000000)) return formMessage('companyMessage', 'Limite semanal inválido. Deixe vazio para não ter limite.', true);
+    const reasons = [...document.querySelectorAll('input[name="coReason"]:checked')].map(i => i.value);
+    if (limit && !reasons.length) return formMessage('companyMessage', 'Marque pelo menos um motivo para passar do limite.', true);
+    settings.weeklyLimit = limit;
+    settings.overLimitReasons = reasons.length ? reasons : DEFAULT_REASONS;
     const btn = $('companySave'); btn.disabled = true;
     try {
       const {error} = await supabase.from('tratto_companies').update({name, settings}).eq('id', companyId);
