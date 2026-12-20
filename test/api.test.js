@@ -320,19 +320,36 @@ test('admin gives a member access to another of their companies without e-mail',
   }
 });
 
-test('admin cannot grant a company where they are not admin, nor drop the current one', async () => {
+test('admin cannot grant a company where they are not admin, nor leave someone without any company', async () => {
   const backend = withBackend({ role: 'admin', extra: teamMock({ adminOf: [COMPANY_A, COMPANY_C] }) });
   try {
     const foreign = responseStub();
     await teamHandler(post({ companyId: COMPANY_A, action: 'access', userId: 'user-2', companyIds: [COMPANY_A, COMPANY_B] }), foreign);
     assert.equal(foreign.statusCode, 403);
-    const dropCurrent = responseStub();
-    await teamHandler(post({ companyId: COMPANY_A, action: 'access', userId: 'user-2', companyIds: [COMPANY_C] }), dropCurrent);
-    assert.equal(dropCurrent.statusCode, 400);
+    const none = responseStub();
+    await teamHandler(post({ companyId: COMPANY_A, action: 'access', userId: 'user-2', companyIds: [] }), none);
+    assert.equal(none.statusCode, 400);
     const inviteForeign = responseStub();
     await teamHandler(post({ companyId: COMPANY_A, action: 'invite', email: 'x@example.com', companyIds: [COMPANY_B] }), inviteForeign);
     assert.equal(inviteForeign.statusCode, 403);
     assert.ok(!backend.calls.some(c => ['POST', 'DELETE'].includes(c.method) || c.url.includes('/auth/v1/invite')), 'nothing written');
+  } finally {
+    backend.restore();
+  }
+});
+
+test('admin can drop the current company while keeping another one', async () => {
+  const mock = teamMock({ adminOf: [COMPANY_A, COMPANY_C], user2In: [COMPANY_C] });
+  const backend = withBackend({ role: 'admin', extra: (url, init, method) => method === 'DELETE' ? new Response(null, { status: 204 }) : mock(url, init, method) });
+  try {
+    const res = responseStub();
+    await teamHandler(post({ companyId: COMPANY_A, action: 'access', userId: 'user-2', companyIds: [COMPANY_C] }), res);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    const del = backend.calls.find(c => c.method === 'DELETE');
+    assert.match(del.url, /user_id=eq\.user-2/);
+    assert.match(del.url, new RegExp(COMPANY_A));
+    assert.doesNotMatch(del.url, new RegExp(COMPANY_C));
+    assert.ok(!backend.calls.some(c => c.url.includes('tratto_members') && c.method === 'POST'), 'nothing added');
   } finally {
     backend.restore();
   }
