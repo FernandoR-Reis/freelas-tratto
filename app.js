@@ -1754,7 +1754,7 @@ import { createPonto } from './gestao-ponto.js';
     else toast('Não foi possível salvar — tente de novo');
   }
 
-  function renderAll(){ renderCalendar(); renderFreelas(); renderPayments(); renderAnalises(); renderTeam(); }
+  function renderAll(){ renderCalendar(); renderFreelas(); renderPayments(); renderAnalises(); renderStaff(); }
 
   // ---------- equipe fixa (team.js) ----------
   // Freelas marcados no Calendário também contam para o mínimo por setor.
@@ -1801,7 +1801,7 @@ import { createPonto } from './gestao-ponto.js';
   teamCtx.openPerson = id => ponto.openPerson(id);
   // "Hoje" mostra atrasos e quem está em pausa: atualiza a cada minuto enquanto está aberto
   setInterval(() => { if (db && !$('view-ponto').classList.contains('hidden') && !$('dynModal').classList.contains('open')) ponto.render(); }, 60000);
-  function renderTeam(){
+  function renderStaff(){
     team.renderFixos();
     ponto.render();
     const n = { fixos: team.counts().fixos, freelas: Object.values(state.freelas).filter(isActive).length };
@@ -2044,13 +2044,13 @@ import { createPonto } from './gestao-ponto.js';
     }, err => setStatus('Erro ao carregar confirmações.',true)));
     const docMap = (snap, ok) => { const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x && ok(x)) m[d.id] = x; }); return m; };
     subscriptionCleanups.push(db.collection('fixos').onSnapshot(snap => {
-      state.fixos = docMap(snap, x => typeof x.nome === 'string'); renderTeam();
+      state.fixos = docMap(snap, x => typeof x.nome === 'string'); renderStaff();
     }, err => setStatus('Erro ao carregar a equipe fixa.', true)));
     subscriptionCleanups.push(db.collection('turnos').onSnapshot(snap => {
-      state.turnos = docMap(snap, x => typeof x.fixoId === 'string' && typeof x.data === 'string'); renderTeam();
+      state.turnos = docMap(snap, x => typeof x.fixoId === 'string' && typeof x.data === 'string'); renderStaff();
     }, err => setStatus('Erro ao carregar a escala.', true)));
     subscriptionCleanups.push(db.collection('ponto').onSnapshot(snap => {
-      state.ponto = docMap(snap, x => typeof x.fixoId === 'string' && typeof x.data === 'string'); renderTeam();
+      state.ponto = docMap(snap, x => typeof x.fixoId === 'string' && typeof x.data === 'string'); renderStaff();
     }, err => setStatus('Erro ao carregar o ponto.', true)));
     subscriptionCleanups.push(db.collection('envios').onSnapshot(snap => {
       const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x && typeof x.enviadoEm === 'string') m[d.id] = x; });
