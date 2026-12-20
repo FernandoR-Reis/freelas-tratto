@@ -205,17 +205,17 @@ import { createPonto } from './gestao-ponto.js';
       const body = h('div', {class:'wbody', title: selectMode ? '' : 'Marcar freela em ' + fmtDM(d)},
         items.map(s => {
           const sel = selected.has(s.id);
-          const info = (isMiss(s) ? 'faltou' : s.valor == null ? 'sem valor' : money(s.valor) + (s.caixa ? ' · 💵 caixa' : cashPart(s) > 0 ? ' · 💵 ' + money(cashPart(s)) + ' caixa' : ''))
+          const info = (isMiss(s) ? 'faltou' : (s.presenca === 'compareceu' ? '✓ veio · ' : '') + (s.valor == null ? 'sem valor' : money(s.valor) + (s.caixa ? ' · 💵 caixa' : cashPart(s) > 0 ? ' · 💵 ' + money(cashPart(s)) + ' caixa' : '')))
             + (s.excesso ? ' · ⚠️' : '');
           return h('div', {class:'wcard' + roleCls(s.funcao) + (s.pago ? ' paid' : '') + (isMiss(s) ? ' miss' : '') + (sel ? ' selected' : '') + (s.confirmacao === 'nao' && !isPast(s) ? ' declined' : ''), role:'button', tabindex:'0',
               title: freelaName(s.freelaId) + ' · ' + (s.funcao || '') + ' · ' + timeRange(s) + (s.excesso ? '\n⚠️ Acima do limite: ' + s.excesso.motivo + (s.excesso.obs ? ' (' + s.excesso.obs + ')' : '') + ' · ' + (s.excesso.por || '') : ''),
               onclick: e => { e.stopPropagation(); if (selectMode) toggleSel(s.id); else openShiftOrReplace(s.id); }},
             h('span', {class:'selmark'}, sel ? '✓' : ''),
-            selectMode || isPast(s) ? null : confBadge(s),
+            selectMode ? null : confBadge(s),
             h('div', {class:'wn', title: freelaName(s.freelaId)}, freelaName(s.freelaId)),
             h('div', {class:'wf ln'}, (s.funcao || 'sem função') + ' · ' + timeRange(s)),
             h('div', {class:'wh ln', style: s.valor == null && !isMiss(s) ? 'color:var(--warn)' : ''}, info),
-            selectMode ? null : isPast(s) ? attButtons(s) : h('div', {class:'cseg'}, confButtons(s)));
+            selectMode ? null : h('div', {class:'cseg'}, confButtons(s)));
         }),
         selectMode ? null : h('div', {class:'hintadd'}, '+ marcar'));
       body.addEventListener('click', () => { if (!selectMode) openDayModal(key); });
@@ -232,13 +232,13 @@ import { createPonto } from './gestao-ponto.js';
       h('span', {class:'pill', style:'background:var(--chip)'}, tot + (tot > 1 ? ' freelas marcados' : ' freela marcado')),
       h('span', {class:'pill ok'}, yes + (yes === 1 ? ' compareceu' : ' compareceram')),
       h('span', {class:'pill bad'}, no + ' falt' + (no === 1 ? 'ou' : 'aram')),
-      pend ? h('span', {class:'pill pend'}, pend + ' a confirmar') : null,
+      pend ? h('a', {class:'pill pend', style:'cursor:pointer', title:'Marcar quem veio, em Pagamentos', onclick: () => goToAttendance(ymd(start))}, pend + ' sem presença marcada →') : null,
       decl ? h('span', {class:'pill bad', style:'outline:1px dashed #c0392b'}, decl + (decl === 1 ? ' avisou que não vai' : ' avisaram que não vão') + ' — substituir') : null].filter(Boolean));
   }
-  function goToWeek(dateStr){
-    calMode = 'semana'; viewWeek = mondayOf(parse(dateStr));
-    renderCalendar(); showTab('calendario'); window.scrollTo(0, 0);
-    toast('Marque ✓ Veio ou ✗ Faltou em cada freela');
+  // presença (veio/faltou) é marcada em Pagamentos, no bloco "Quem veio trabalhar"
+  function goToAttendance(dateStr){
+    payMonday = payDayFor(dateStr); renderPayments(); showTab('pagamentos');
+    const box = $('attBox'); if (box && box.firstChild) box.scrollIntoView({block:'start', behavior:'smooth'});
   }
   // ícones ShieldCheck / ShieldX (lucide), desenhados inline
   const SHIELD = 'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z';
@@ -256,13 +256,13 @@ import { createPonto } from './gestao-ponto.js';
     return h('div', {class:'patt' + (s.presenca ? ' decided' : '')},
       mk('y', 'compareceu', 'Veio', 'check', 'Marcar que veio'), mk('n', 'faltou', 'Faltou', 'x', 'Marcar falta'));
   }
-  async function setPresence(id, v){
+  async function setPresence(id, v, quiet){
     if (!db) return toast('Sem conexão com os dados');
     const s = state.escalas[id]; if (!s) return;
     if (v === 'faltou' && s.pago) return toast('Esse turno já está marcado como pago — desmarque o pagamento antes');
     try {
       await db.collection('escalas').doc(id).update({ presenca: v, presencaEm: v ? new Date().toISOString() : null });
-      toast(v === 'compareceu' ? 'Presença confirmada' : v === 'faltou' ? 'Falta registrada no cadastro' : 'Presença desmarcada');
+      if (!quiet) toast(v === 'compareceu' ? 'Presença confirmada' : v === 'faltou' ? 'Falta registrada no cadastro' : 'Presença desmarcada');
     } catch(err){ handleWriteError(err); }
   }
 
@@ -765,7 +765,37 @@ import { createPonto } from './gestao-ponto.js';
         h('div', {class:'name'}, 'Faltas nesta semana (não entram no pagamento)'),
         h('div', {class:'shifts'}, misses.sort((a,b) => a.data.localeCompare(b.data)).map(s => freelaName(s.freelaId) + ' – ' + fmtShort(parse(s.data)) + ' (' + (s.funcao||'') + ')').join('  ·  '))));
     }
+    renderAttendance(shifts.concat(misses));
     renderEmail(m, startD, endD, shifts);
+  }
+  // conferência de presença para o pagamento: veio / faltou por turno da semana
+  let attOpen = false;
+  function renderAttendance(all){
+    const box = $('attBox'); box.textContent = '';
+    const list = all.filter(isPast).sort((a,b) => a.data.localeCompare(b.data) || (a.inicio||'').localeCompare(b.inicio||'') || freelaName(a.freelaId).localeCompare(freelaName(b.freelaId), 'pt-BR'));
+    if (!list.length) return;
+    const pend = list.filter(s => !s.presenca);
+    const veio = list.filter(s => s.presenca === 'compareceu').length, falt = list.length - veio - pend.length;
+    const done = !pend.length;
+    const open = !done || attOpen;
+    const byDay = {}; list.forEach(s => (byDay[s.data] = byDay[s.data] || []).push(s));
+    const bulk = pend.length ? h('button', {type:'button', class:'btn sm', title:'Marca como "veio" todos que ainda estão sem presença',
+      onclick: async e => { e.target.disabled = true; for (const s of pend) await setPresence(s.id, 'compareceu', true); toast(pend.length + (pend.length === 1 ? ' presença marcada' : ' presenças marcadas')); }},
+      'Todos os pendentes vieram') : null;
+    box.append(h('div', {class:'email att' + (done ? ' done' : '')},
+      h('div', {class:'email-head'},
+        h('h3', null, done ? '✓ Presença conferida' : 'Quem veio trabalhar?'),
+        h('span', {class:'sub'}, veio + (veio === 1 ? ' veio' : ' vieram') + (falt ? ' · ' + falt + (falt === 1 ? ' faltou' : ' faltaram') : '') + (pend.length ? ' · ' + pend.length + ' sem marcar' : '')),
+        h('span', {style:'flex:1'}), bulk,
+        done ? h('button', {type:'button', class:'btn sm', onclick: () => { attOpen = !attOpen; renderPayments(); }}, attOpen ? 'Fechar' : 'Ver / corrigir') : null),
+      open ? h('div', {class:'att-body'},
+        done ? null : h('p', {class:'sub', style:'margin:0 0 8px'}, 'Marque quem veio e quem faltou. Só entra no pagamento quem veio; a falta fica registrada no cadastro do freela.'),
+        Object.keys(byDay).sort().map(k => h('div', {class:'att-day'},
+          h('div', {class:'att-date'}, DIA[parse(k).getDay()] + ' ' + fmtDM(parse(k))),
+          byDay[k].map(s => h('div', {class:'att-row' + roleCls(s.funcao)},
+            h('div', {class:'att-who'}, h('b', null, freelaName(s.freelaId)), h('span', {class:'sub'}, (s.funcao || 'sem função') + ' · ' + timeRange(s))),
+            confirmPill(s, true) || h('span', {class:'pill pend'}, 'sem resposta'),
+            attButtons(s)))))) : null));
   }
   async function setWeekPaid(shifts, paid, btn){
     if (!db) return toast('Sem conexão com os dados');
@@ -882,7 +912,7 @@ import { createPonto } from './gestao-ponto.js';
     cash.forEach(g => g.shifts.forEach(s => {
       const who = (g.f.nome || 'Freela removido') + ' (' + fmtShort(parse(s.data)) + ', caixa)';
       if (s.valor == null) problems.push({ text: who + ': sem valor', act: () => openShift(s.id) });
-      if (s.presenca !== 'compareceu') problems.push({ text: who + ': confirmar se compareceu ou faltou', act: () => goToWeek(s.data) });
+      if (s.presenca !== 'compareceu') problems.push({ text: who + ': confirmar se compareceu ou faltou', act: () => goToAttendance(s.data) });
     }));
     lines.forEach(L => {
       const nm = L.f.nome || 'Freela removido';
@@ -890,7 +920,7 @@ import { createPonto } from './gestao-ponto.js';
       L.shifts.forEach(s => {
         const who = nm + ' (' + fmtShort(parse(s.data)) + ')';
         if (s.valor == null) problems.push({ text: who + ': sem valor', act: () => openShift(s.id) });
-        if (s.presenca !== 'compareceu') problems.push({ text: who + ': confirmar se compareceu ou faltou', act: () => goToWeek(s.data) });
+        if (s.presenca !== 'compareceu') problems.push({ text: who + ': confirmar se compareceu ou faltou', act: () => goToAttendance(s.data) });
       });
       if (!L.dest.chave) problems.push({ text: nm + ': sem chave Pix', act: editDest });
       if (L.dest.cpf.length !== 11) problems.push({ text: nm + ': ' + (L.dest.terceiro ? 'falta o CPF de quem recebe (' + (L.dest.nome || 'outra pessoa') + ')' : 'falta o CPF'), act: editDest });

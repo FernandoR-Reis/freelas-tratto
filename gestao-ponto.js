@@ -35,7 +35,8 @@ export function createPonto(ctx, team) {
   const st = ctx.state;
   let tab = 'hoje';
   try { const t = localStorage.getItem('turno.pontoTab'); if (['hoje', 'escala', 'mes', 'pessoa'].includes(t)) tab = t; } catch (e) { /* sem localStorage */ }
-  let weekStart = mondayOf(brtDate()), month = brtDate().slice(0, 7), personId = null, mesSetor = '';
+  let weekStart = mondayOf(brtDate()), month = brtDate().slice(0, 7), personId = null, mesSetor = '', escSetor = '', gapsOpen = false;
+  try { const x = localStorage.getItem('turno.escSetor'); if (SETORES.includes(x)) escSetor = x; } catch (e) { /* sem localStorage */ }
 
   const today = () => brtDate();
   const rules = () => pontoRules(ctx.settings());
@@ -79,9 +80,9 @@ export function createPonto(ctx, team) {
     dates.forEach(d => covOn(d, sim).forEach(c => c.faltas.forEach(g => { m[d + '|' + c.rule.id + '|' + g.setor] = { date: d, c, ...g }; })));
     return m;
   };
-  const covChips = c => SETORES.filter(s => c.set[s].min > 0).map(s =>
+  const covChips = (c, only) => SETORES.filter(s => c.set[s].min > 0 && (!only || s === only)).map(s =>
     h('span', { class: 'cv ' + (c.set[s].full.length >= c.set[s].min ? 'ok' : 'bad') }, ABBR[s] + ' ' + c.set[s].full.length + '/' + c.set[s].min));
-  const gapTxt = c => c.faltas.map(g => 'falta' + (g.falta > 1 ? 'm ' : ' ') + g.falta + ' ' + NO[g.setor]).join(' e ');
+  const gapTxt = (c, only) => c.faltas.filter(g => !only || g.setor === only).map(g => 'falta' + (g.falta > 1 ? 'm ' : ' ') + g.falta + ' ' + NO[g.setor]).join(' e ');
 
   function cobModal(date, ruleId) {
     const c = covOn(date).find(x => x.rule.id === ruleId); if (!c) return;
@@ -253,28 +254,48 @@ export function createPonto(ctx, team) {
   // ---------- Escala da semana ----------
   function renderEscala(root) {
     const t = today(), days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-    const fx = team.fixosList();
-    const gaps = []; days.forEach(d => covOn(d).forEach(c => { if (c.faltas.length) gaps.push({ d, c }); }));
-    const gapDays = {}; gaps.forEach(g => { gapDays[g.d] = (gapDays[g.d] || 0) + g.c.faltas.reduce((a, x) => a + x.falta, 0); });
+    const only = escSetor;
+    const all = team.fixosList();
+    const fx = all.filter(([, f]) => !only || f.funcaoPadrao === only);
+    // buracos da semana (só do setor escolhido, se houver filtro)
+    const gaps = [];
+    days.forEach(d => covOn(d).forEach(c => { if (c.faltas.some(g => !only || g.setor === only)) gaps.push({ d, c }); }));
+    const gapDays = {};
+    gaps.forEach(g => { gapDays[g.d] = (gapDays[g.d] || 0) + g.c.faltas.filter(x => !only || x.setor === only).reduce((a, x) => a + x.falta, 0); });
+    const count = s => all.filter(([, f]) => f.funcaoPadrao === s).length;
+    const setorSeg = h('div', { class: 'seg' },
+      [['', 'Todos', all.length], ...SETORES.map(s => [s, s, count(s)])].map(([k, l, n]) => h('button', {
+        type: 'button', class: escSetor === k ? 'on' : null,
+        onclick: () => { escSetor = k; try { localStorage.setItem('turno.escSetor', k); } catch (e) { /* ignore */ } render(); }
+      }, l, n ? h('span', { class: 'n' }, String(n)) : null)));
     root.append(h('div', { class: 'row', style: 'margin-bottom:12px' },
       h('button', { type: 'button', class: 'btn icon', 'aria-label': 'Semana anterior', onclick: () => { weekStart = addDays(weekStart, -7); render(); } }, '‹'),
       h('h2', { class: 'pg-h2' }, weekTitle(weekStart)),
       h('button', { type: 'button', class: 'btn icon', 'aria-label': 'Próxima semana', onclick: () => { weekStart = addDays(weekStart, 7); render(); } }, '›'),
       weekStart !== mondayOf(t) ? h('button', { type: 'button', class: 'btn sm', onclick: () => { weekStart = mondayOf(t); render(); } }, 'Esta semana') : null,
       h('span', { class: 'spacer' }),
+      setorSeg,
       ctx.publishWeek ? h('button', { type: 'button', class: 'btn sm primary', onclick: () => ctx.publishWeek(weekStart, gaps) }, 'Enviar escala para a equipe') : null));
+    const shownGaps = gapsOpen || gaps.length <= 3 ? gaps : gaps.slice(0, 3);
+    const moreGaps = gaps.length > 3 ? h('button', { type: 'button', class: 'btn sm', style: 'align-self:flex-start', onclick: () => { gapsOpen = !gapsOpen; render(); } },
+      gapsOpen ? 'Mostrar menos' : 'Ver os outros ' + (gaps.length - 3) + ' dias com falta de gente') : null;
     if (cobRules().length) root.append(h('div', { class: 'pals' }, gaps.length
-      ? gaps.map(g => h('div', { class: 'pal bad' }, h('span', { class: 'ai' }, '👥'),
-        h('div', null, h('b', null, dayName(g.d)), ' · ' + g.c.rule.nome + ' (' + g.c.rule.ini + '–' + g.c.rule.fim + '): ' + gapTxt(g.c)),
-        h('span', { class: 'spacer' }),
-        h('button', { type: 'button', class: 'btn sm', onclick: () => cobModal(g.d, g.c.rule.id) }, 'Ver quem está'),
-        h('button', { type: 'button', class: 'btn sm', onclick: () => ctx.callFreela(g.d, g.c.faltas[0].setor) }, 'Chamar freela')))
-      : h('div', { class: 'pal okk' }, h('span', { class: 'ai' }, '✓'), h('div', null, 'Todos os mínimos por setor estão atendidos nesta semana.'))));
+      ? [shownGaps.map(g => {
+        const first = g.c.faltas.find(x => !only || x.setor === only);
+        return h('div', { class: 'pal bad' }, h('span', { class: 'ai' }, '👥'),
+          h('div', null, h('b', null, dayName(g.d)), ' · ' + g.c.rule.nome + ' (' + g.c.rule.ini + '–' + g.c.rule.fim + '): ' + gapTxt(g.c, only)),
+          h('span', { class: 'spacer' }),
+          h('button', { type: 'button', class: 'btn sm', onclick: () => cobModal(g.d, g.c.rule.id) }, 'Ver quem está'),
+          h('button', { type: 'button', class: 'btn sm', onclick: () => ctx.callFreela(g.d, first.setor) }, 'Chamar freela'));
+      }), moreGaps]
+      : h('div', { class: 'pal okk' }, h('span', { class: 'ai' }, '✓'), h('div', null, only ? 'Os mínimos de ' + only + ' estão atendidos nesta semana.' : 'Todos os mínimos por setor estão atendidos nesta semana.'))));
+
+    const cols = h('colgroup', null, h('col', { class: 'c-who' }), days.map(() => h('col')), h('col', { class: 'c-tot' }));
     const head = h('tr', null, h('th', { style: 'text-align:left;padding-left:12px' }, 'Colaborador'),
       days.map(d => h('th', { class: d === t ? 'today' : null }, DIAS_CURTOS[weekday(d)], h('b', null, String(+d.slice(8, 10))),
         gapDays[d] ? h('span', { class: 'gapb', title: 'Faltam pessoas para o mínimo' }, '⚠ ' + gapDays[d]) : null)),
       h('th', { style: 'text-align:right;padding-right:12px' }, 'Horas'));
-    const rows = fx.map(([id, f]) => {
+    const personRow = ([id, f]) => {
       let tot = 0;
       return h('tr', null, h('td', { class: 'who' }, h('div', { class: 'nm' }, f.nome), h('div', { class: 'sub' }, f.cargo || f.funcaoPadrao || '')),
         days.map(d => {
@@ -286,19 +307,39 @@ export function createPonto(ctx, team) {
             p.per.map((x, i) => [i ? h('br') : null, x.ini + '–' + x.fim]), h('small', null, fmtDur(p.prev) + (p.dobra ? ' · dobra' : ''))));
         }),
         h('td', { class: 'tot', style: tot > 44 * 60 ? 'color:var(--warn)' : null }, fmtDur(tot)));
+    };
+    // um bloco por setor: cabeçalho com quantos trabalham em cada dia, depois as pessoas
+    const groups = [...SETORES, ''].map(s => [s, fx.filter(([, f]) => (SETORES.includes(f.funcaoPadrao) ? f.funcaoPadrao : '') === s)]).filter(([, list]) => list.length);
+    const body = [];
+    groups.forEach(([s, list]) => {
+      body.push(h('tr', { class: 'grp ' + SK(s) },
+        h('td', { class: 'who' }, s ? h('span', { class: 'tg ' + SK(s) }, s) : h('span', { class: 'tg' }, 'Sem setor'), h('span', { class: 'sub' }, ' ' + list.length + ' pessoa' + (list.length > 1 ? 's' : ''))),
+        days.map(d => {
+          const n = list.filter(([id]) => plan(id, d).per).length;
+          const fr = s ? ctx.freelasOn(d).filter(x => x.setor === s).length : 0;
+          return h('td', { title: n + ' fixo' + (n === 1 ? '' : 's') + (fr ? ' + ' + fr + ' freela' + (fr > 1 ? 's' : '') : '') + ' trabalhando' },
+            h('span', { class: 'gcount' }, String(n), fr ? h('small', null, ' +' + fr + 'F') : null));
+        }),
+        h('td')));
+      list.forEach(e => body.push(personRow(e)));
     });
     const frRow = h('tr', { class: 'frrow' }, h('td', { class: 'who' }, h('div', { class: 'nm' }, 'Freelas escalados'), h('div', { class: 'sub' }, 'vêm do Calendário')),
-      days.map(d => { const fr = ctx.freelasOn(d); return h('td', null, fr.length ? fr.map(x => h('span', { class: 'tg ' + SK(x.setor), title: x.nome + ' · ' + x.h }, ctx.firstName(x.nome))) : h('span', { class: 'sub' }, '—')); }),
+      days.map(d => {
+        const fr = ctx.freelasOn(d).filter(x => !only || x.setor === only);
+        return h('td', null, fr.length ? fr.map(x => h('span', { class: 'tg ' + SK(x.setor), title: x.nome + ' · ' + x.h }, ctx.firstName(x.nome))) : h('span', { class: 'sub' }, '—'));
+      }),
       h('td'));
-    const covRows = cobRules().map((r, i) => h('tr', { class: 'covrow' + (i === 0 ? ' first' : '') },
+    const rulesShown = cobRules().filter(r => !only || (Number((r.min || {})[only]) || 0) > 0);
+    const covRows = rulesShown.map((r, i) => h('tr', { class: 'covrow' + (i === 0 ? ' first' : '') },
       h('td', { class: 'who' }, h('div', { class: 'nm' }, 'Mínimo · ' + r.nome), h('div', { class: 'sub' }, r.ini + '–' + r.fim)),
       days.map(d => {
         const c = covOn(d).find(x => x.rule.id === r.id);
-        return h('td', null, c ? h('button', { type: 'button', class: 'covcell' + (c.faltas.length ? ' bad' : ''), onclick: () => cobModal(d, r.id) }, covChips(c)) : h('span', { class: 'sub', style: 'display:block;text-align:center' }, '—'));
+        const bad = c && c.faltas.some(g => !only || g.setor === only);
+        return h('td', null, c ? h('button', { type: 'button', class: 'covcell' + (bad ? ' bad' : ''), onclick: () => cobModal(d, r.id) }, covChips(c, only)) : h('span', { class: 'sub', style: 'display:block;text-align:center' }, '—'));
       }), h('td')));
     root.append(h('div', { class: 'panel', style: 'padding:6px 4px;overflow:auto' },
-      fx.length ? h('table', { class: 'egrid' }, h('thead', null, head), h('tbody', null, rows, frRow, covRows))
-        : h('div', { class: 'empty' }, 'Nenhum colaborador fixo cadastrado.')),
+      fx.length ? h('table', { class: 'egrid' }, cols, h('thead', null, head), h('tbody', null, body, frRow, covRows))
+        : h('div', { class: 'empty' }, all.length ? 'Ninguém neste setor.' : 'Nenhum colaborador fixo cadastrado.')),
       h('div', { class: 'p-legend' }, h('span', null, h('i', { class: 'dot' }), 'Alterado só neste dia'), h('span', null, 'Sem marca = horário padrão da pessoa'), h('span', { style: 'margin-left:auto' }, 'Clique em qualquer turno para mudar')));
   }
 
