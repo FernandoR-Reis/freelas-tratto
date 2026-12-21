@@ -3,5 +3,8 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "rewrites": [{ "source": "/c/:code", "destination": "/api/c?code=:code" }]
+  "rewrites": [
+    { "source": "/c/:code", "destination": "/api/c?code=:code" },
+    { "source": "/confirmar/:code", "destination": "/confirmar.html" }
+  ]
 }

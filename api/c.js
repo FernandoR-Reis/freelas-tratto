@@ -23,6 +23,12 @@ export default async function handler(req, res) {
     console.error('Short link lookup failed:', error.code || error.message);
     return res.status(503).send('Serviço indisponível. Tente de novo.');
   }
+  // links novos: página de confirmação própria
+  if (data && data.data && data.data.tipo === 'confirmar') {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Location', '/confirmar/' + code);
+    return res.status(302).end();
+  }
   const url = data && data.data && data.data.url;
   // Only ever redirect to the Tally form, never to an arbitrary address.
   if (typeof url !== 'string' || !url.startsWith(TALLY_PREFIX)) return notFound(res);

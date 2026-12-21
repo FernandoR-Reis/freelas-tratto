@@ -207,15 +207,15 @@ import { createPonto } from './gestao-ponto.js';
           const sel = selected.has(s.id);
           const info = (isMiss(s) ? 'faltou' : (s.presenca === 'compareceu' ? '✓ veio · ' : '') + (s.valor == null ? 'sem valor' : money(s.valor) + (s.caixa ? ' · 💵 caixa' : cashPart(s) > 0 ? ' · 💵 ' + money(cashPart(s)) + ' caixa' : '')))
             + (s.excesso ? ' · ⚠️' : '');
-          return h('div', {class:'wcard' + roleCls(s.funcao) + (s.pago ? ' paid' : '') + (isMiss(s) ? ' miss' : '') + (sel ? ' selected' : '') + (s.confirmacao === 'nao' && !isPast(s) ? ' declined' : ''), role:'button', tabindex:'0',
+          return h('div', {class:'wcard' + roleCls(s.funcao) + (s.pago ? ' paid' : '') + (isMiss(s) ? ' miss' : '') + (sel ? ' selected' : ''), role:'button', tabindex:'0',
               title: freelaName(s.freelaId) + ' · ' + (s.funcao || '') + ' · ' + timeRange(s) + (s.excesso ? '\n⚠️ Acima do limite: ' + s.excesso.motivo + (s.excesso.obs ? ' (' + s.excesso.obs + ')' : '') + ' · ' + (s.excesso.por || '') : ''),
               onclick: e => { e.stopPropagation(); if (selectMode) toggleSel(s.id); else openShiftOrReplace(s.id); }},
             h('span', {class:'selmark'}, sel ? '✓' : ''),
-            selectMode ? null : confBadge(s),
             h('div', {class:'wn', title: freelaName(s.freelaId)}, freelaName(s.freelaId)),
             h('div', {class:'wf ln'}, (s.funcao || 'sem função') + ' · ' + timeRange(s)),
             h('div', {class:'wh ln', style: s.valor == null && !isMiss(s) ? 'color:var(--warn)' : ''}, info),
-            selectMode ? null : h('div', {class:'cseg'}, confButtons(s)));
+            isMiss(s) ? null : h('div', {class:'wst ln'}, confStatus(s)),
+            selectMode || isMiss(s) ? null : confFlip(s));
         }),
         selectMode ? null : h('div', {class:'hintadd'}, '+ marcar'));
       body.addEventListener('click', () => { if (!selectMode) openDayModal(key); });
@@ -1106,6 +1106,7 @@ import { createPonto } from './gestao-ponto.js';
         const {error} = await supabase.from('tratto_documents').delete().eq('company_id', companyId).eq('collection', 'escalas').in('id', ids.slice(i, i + 100));
         if (error) throw error;
       }
+      db.collection('escalas').refresh();
       toast(n + (n === 1 ? ' freela apagado' : ' freelas apagados')); setSelectMode(false);
     } catch(err){ handleWriteError(err); $('selDel').disabled = false; }
   };
@@ -1124,17 +1125,25 @@ import { createPonto } from './gestao-ponto.js';
   };
 
   // ---------- confirmação manual ----------
-  function confButtons(s){
-    const mk = (v, cls, label, tip) => h('button', {type:'button', class: cls + (s.confirmacao === v ? ' on' : ''), title: tip, 'aria-pressed': String(s.confirmacao === v),
-      onclick: e => { e.stopPropagation(); setConfirm(s.id, s.confirmacao === v ? null : v); }}, label);
-    return [mk('sim', 'y', '✓ Vai', 'Marcar como confirmado'), mk('nao', 'n', '✗ Não vai', 'Marcar que não vai')];
+  // botão único do card: mostra o status e, ao passar o mouse (ou tocar), vira para Vem / Não vem
+  function confFlip(s){
+    const st = s.confirmacao === 'sim' ? 'yes' : s.confirmacao === 'nao' ? 'no' : '';
+    const pick = v => e => { e.stopPropagation(); wrap.classList.remove('open'); wrap.classList.add('lock'); if (document.activeElement) document.activeElement.blur(); if (s.confirmacao !== v || !s.confirmacaoManual) setConfirm(s.id, v); };
+    const wrap = h('div', {class:'flipw', 'data-s': st,
+        onclick: e => { e.stopPropagation(); if (!e.target.closest('button') && matchMedia('(hover: none)').matches) wrap.classList.toggle('open'); },
+        onmouseleave: () => wrap.classList.remove('lock')},
+      h('div', {class:'flip'},
+        h('div', {class:'face front', 'aria-hidden':'true'}, st === 'yes' ? '✓ Vem' : st === 'no' ? '✗ Não vem' : 'Confirmar?'),
+        h('div', {class:'face back'},
+          h('button', {type:'button', class:'y', title:'Marcar que vem', onclick: pick('sim')}, '✓ Vem'),
+          h('button', {type:'button', class:'n', title:'Marcar que não vem', onclick: pick('nao')}, '✗ Não vem'))));
+    return wrap;
   }
-  // selo de status no canto do card: aguardando / confirmou / não vai
-  function confBadge(s){
-    const how = s.confirmacaoManual ? ' (marcado por você)' : ' (pelo link)';
-    if (s.confirmacao === 'sim') return h('span', {class:'cbadge ok', title:'Confirmou' + how}, '✓');
-    if (s.confirmacao === 'nao') return h('span', {class:'cbadge bad', title:'Não vai' + how}, '✗');
-    return h('span', {class:'cbadge pend', title:'Aguardando confirmação'}, '⏳');
+  function confStatus(s){
+    const how = s.confirmacaoManual ? 'manualmente' : 'pelo link';
+    if (s.confirmacao === 'sim') return 'confirmado ' + how;
+    if (s.confirmacao === 'nao') return 'avisou ' + how;
+    return isPast(s) ? 'sem resposta' : '⏳ aguardando resposta';
   }
   async function setConfirm(id, v){
     if (!db) return toast('Sem conexão com os dados');
@@ -1300,15 +1309,7 @@ import { createPonto } from './gestao-ponto.js';
   }
   // confirmação individual por WhatsApp
   const waHora = t => { if (!t) return ''; const [hh, mm] = t.split(':'); return mm === '00' ? hh + 'h' : hh + 'h' + mm; };
-  const TALLY_FORM = 'o9Ga4M';
-  function dayLabel(s){ const d = parse(s.data); return DIA[d.getDay()] + ', ' + fmtDM(d) + ' – ' + (s.funcao || '') + ', das ' + waHora(s.inicio) + ' às ' + waHora(s.fim); }
-  // um link por pessoa com até 7 dias (e1..e7 = escala, d1..d7 = texto do dia)
-  function confirmLink(shifts, nome){
-    const q = new URLSearchParams(); q.set('nome', nome || '');
-    shifts.slice(0, 7).forEach((s, i) => { q.set('e' + (i + 1), s.id); q.set('d' + (i + 1), dayLabel(s)); });
-    return 'https://tally.so/r/' + TALLY_FORM + '?' + q.toString().replace(/\+/g, '%20');
-  }
-  // link curto (/c/<código>) que redireciona para o Tally; um código fixo por pessoa e semana
+  // código fixo por pessoa e semana para o link de confirmação
   function shortCode(key){
     let a = 0x811c9dc5, b = 0x01000193;
     for (let i = 0; i < key.length; i++){ const c = key.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519); }
@@ -1316,9 +1317,10 @@ import { createPonto } from './gestao-ponto.js';
   }
   // o WhatsApp só transforma em link endereços com domínio (localhost fica como texto)
   const LINK_ORIGIN = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'https://freelas-tratto.vercel.app' : location.origin;
-  const shortUrl = code => LINK_ORIGIN + '/c/' + code;
-  async function saveShortLink(code, url){
-    try { if (db) await db.collection('links').doc(code).set({ url, criadoEm: new Date().toISOString() }); }
+  // o link abre a página de confirmação própria (/confirmar/<código>); os /c/ antigos seguem indo para o Tally
+  const shortUrl = code => LINK_ORIGIN + '/confirmar/' + code;
+  async function saveShortLink(code, link){
+    try { if (db) await db.collection('links').doc(code).set({ tipo: 'confirmar', freelaId: link.freelaId, semana: link.semana, criadoEm: new Date().toISOString() }); }
     catch(e){ toast('Não foi possível salvar o link curto. Tente de novo.'); }
   }
   // ---- respostas do Tally ----
@@ -1437,18 +1439,18 @@ import { createPonto } from './gestao-ponto.js';
       const f = state.freelas[id] || { nome: 'Freela removido' };
       const sh = by[id];
       const phone = phoneDigits(f.telefone || (f.tipoChave === 'Telefone' ? f.chave : ''));
-      const code = shortCode(companyId + '_' + wk + '_' + id), tallyUrl = confirmLink(sh, nameSurname(f.nome));
+      const code = shortCode(companyId + '_' + wk + '_' + id), linkData = { freelaId: id, semana: wk };
       const msg = confirmMsg(f, sh, shortUrl(code));
       const sent = state.confirmacoes[wk + '_' + id];
       const act = h('div', {class:'act'});
       if (phone.length >= 10){
         const link = h('a', {class:'btn sm wa', href: 'https://api.whatsapp.com/send?phone=55' + phone + '&text=' + encodeURIComponent(msg), target:'_blank', rel:'noopener'}, sent ? 'Enviar de novo' : 'Enviar no WhatsApp');
-        link.addEventListener('click', () => { saveShortLink(code, tallyUrl); markConfirmSent(wk, id); });
+        link.addEventListener('click', () => { saveShortLink(code, linkData); markConfirmSent(wk, id); });
         act.append(link);
       } else {
         act.append(h('button', {type:'button', class:'btn sm', onclick: () => { closeModal('waModal'); if (state.freelas[id]) openFreela(id); }}, 'Cadastrar telefone'));
       }
-      act.append(h('button', {type:'button', class:'btn sm', onclick: () => { saveShortLink(code, tallyUrl); copy(msg, 'Mensagem copiada'); }}, 'Copiar texto'));
+      act.append(h('button', {type:'button', class:'btn sm', onclick: () => { saveShortLink(code, linkData); copy(msg, 'Mensagem copiada'); }}, 'Copiar texto'));
       list.append(h('div', {class:'wa-row' + (sent ? ' sent' : '')},
         h('div', {class:'nm'}, f.nome, sent ? h('span', {class:'pill ok', style:'margin-left:8px'}, '✓ enviada ' + new Date(sent).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})) : null),
         h('div', {class:'ds'}, sh.map(s => [DIA[parse(s.data).getDay()] + ' ' + fmtDM(parse(s.data)) + ' (' + (s.funcao || '—') + ', ' + timeRange(s) + ') ', confirmPill(s) || h('span', {class:'pill pend'}, '⏳ aguardando'), '  ']).flat(), (phone.length >= 10 ? ' · ' + phoneFmt(phone) : ' · sem telefone')),
@@ -1866,7 +1868,14 @@ import { createPonto } from './gestao-ponto.js';
   // rule, so even a tampered browser cannot read or change another company's documents.
   function createDb(client, company){
     if (!company) throw new Error('Empresa não selecionada');
+    // O Supabase não entrega avisos de exclusão em canais filtrados por empresa: depois de
+    // apagar, quem escuta a coleção recarrega na hora (refresh). Ao voltar para a aba, todas recarregam.
+    const reloaders = {};
+    const reload = name => (reloaders[name] || new Set()).forEach(fn => fn());
+    const onVisible = () => { if (document.visibilityState === 'visible') Object.keys(reloaders).forEach(reload); };
+    document.addEventListener('visibilitychange', onVisible);
     return {
+      close(){ document.removeEventListener('visibilitychange', onVisible); },
       collection(name){
         if (!COLLECTIONS.includes(name)) throw new Error('Coleção não permitida');
         async function snapshot(callback){
@@ -1892,9 +1901,12 @@ import { createPonto } from './gestao-ponto.js';
               .subscribe((status,error) => {
                 if (status === 'CHANNEL_ERROR' && onError) onError(error || new Error('Realtime indisponível'));
               });
-            snapshot(callback).catch(error => { if (active && onError) onError(error); });
-            return () => { active = false; client.removeChannel(channel); };
+            const again = () => { if (active) snapshot(callback).catch(error => { if (active && onError) onError(error); }); };
+            (reloaders[name] = reloaders[name] || new Set()).add(again);
+            again();
+            return () => { active = false; reloaders[name].delete(again); client.removeChannel(channel); };
           },
+          refresh(){ reload(name); },
           doc(id){
             return {
               async set(value){
@@ -1908,6 +1920,7 @@ import { createPonto } from './gestao-ponto.js';
               async delete(){
                 const {error} = await client.from('tratto_documents').delete().eq('company_id',company).eq('collection',name).eq('id',id);
                 if (error) throw error;
+                reload(name);
               }
             };
           },
@@ -1983,6 +1996,7 @@ import { createPonto } from './gestao-ponto.js';
   function clearSubscriptions(){
     subscriptionCleanups.forEach(stop => stop());
     subscriptionCleanups = [];
+    if (db && db.close) db.close();
   }
   async function startApp(session){
     if (!session){

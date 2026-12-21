@@ -40,7 +40,13 @@ O envio usa a API transacional do **Brevo**. Crie uma API key em <https://app.br
 
 O endpoint escolhe os destinatários fixos do aplicativo de acordo com o tipo de mensagem; endereços não podem ser enviados livremente pelo navegador.
 
-## Configuração do Tally
+## Confirmação dos freelas
+
+A mensagem de WhatsApp leva um link `/confirmar/<código>` (um código por pessoa e semana, guardado em `links` como `{ tipo: 'confirmar', freelaId, semana }`). A página `confirmar.html` mostra os turnos da pessoa naquela semana com os botões **✓ Vou / ✗ Não vou**; a rota `/api/confirmar` grava a resposta direto na escala (até o início do turno) e manda o push para a equipe. No calendário, cada card tem um botão que mostra o status e vira para **Vem / Não vem**, para marcar à mão.
+
+Os links antigos `/c/<código>` que apontam para o Tally continuam funcionando, e as respostas do Tally seguem sendo lidas enquanto houver links antigos em uso.
+
+## Configuração do Tally (links antigos)
 
 Crie uma API key no Tally e configure no Vercel:
 
@@ -53,7 +59,7 @@ O refresh manual busca até cinco páginas de 500 respostas concluídas, a parti
 
 Cada pessoa da equipe ativa em **Notificações** (menu lateral), aparelho por aparelho. Ela passa a receber, mesmo com o app fechado:
 
-- **✅ Freela confirmou** e **❌ Freela avisou que não vai**, assim que a resposta chega pelo link do Tally. Tocar no aviso de recusa abre a tela para marcar outra pessoa no lugar.
+- **✅ Freela confirmou** e **❌ Freela avisou que não vai**, assim que a resposta chega pelo link de confirmação (ou pelo Tally, nos links antigos). Tocar no aviso de recusa abre a tela para marcar outra pessoa no lugar.
 - **⏳ Sem resposta**: turnos que começam nas próximas `REMINDER_HOURS` horas (padrão 24) sem resposta do freela. Cada turno gera só um aviso por pessoa escalada; se houver troca, conta de novo.
 
 No iPhone, o push só funciona com o app adicionado à **Tela de Início** (Compartilhar → Adicionar à Tela de Início), aberto por esse ícone.

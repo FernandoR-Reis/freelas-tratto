@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Turnô · Confirmar turno</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<meta name="theme-color" content="#a8472f">
+<style>
+:root{--bg:#f6f3ef;--panel:#fff;--ink:#1f1a17;--mute:#6f665f;--line:#e6dfd7;--accent:#a8472f;--yes:#2f9e6a;--no:#d64545;--no-soft:#fbecec}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:440px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top,0px)) 16px calc(32px + env(safe-area-inset-bottom,0px))}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:18px;color:var(--mute);font-size:14px}
+.top svg{width:30px;height:30px;color:var(--accent);flex:none}
+h1{font-size:22px;line-height:1.25;margin:0 0 4px}
+.lead{color:var(--mute);margin:0 0 18px}
+.msg{color:var(--mute);text-align:center;padding:40px 10px}
+.hidden{display:none!important}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:12px;text-align:center}
+.card .day{font-weight:700;font-size:18px}
+.card .meta{color:var(--mute);margin-top:2px}
+.btns{display:grid;gap:10px;margin-top:14px}
+button{font:inherit;cursor:pointer;border:0}
+.btns button{height:52px;border-radius:13px;font-weight:700;font-size:17px;transition:transform .15s,opacity .15s}
+.btns button:active{transform:scale(.97)}
+.btns button:disabled{opacity:.6;cursor:default}
+.b-yes{background:var(--yes);color:#fff}
+.b-no{background:var(--no-soft);color:#a93b3b}
+.done{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:12px}
+.ic{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font-size:26px;color:#fff;animation:pop .45s cubic-bezier(.3,1.6,.4,1)}
+.ic.y{background:var(--yes)}.ic.n{background:var(--no)}
+.done b{font-size:17px}
+.done p{margin:0;color:var(--mute);font-size:15px}
+.chg{background:none;color:var(--mute);text-decoration:underline;font-size:14px;margin-top:4px;padding:6px}
+.closed{margin-top:10px;color:var(--mute);font-size:14px}
+.err{color:var(--no);font-size:14px;margin-top:8px}
+@keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16 32 6.5 43 16" stroke-width="6.5"/><circle cx="32" cy="38.5" r="15" stroke-width="6.5"/><path d="M32 38.5V30.5M32 38.5l5.5 3.2" stroke-width="4.2"/></svg>
+    <span id="empresa">Turnô</span>
+  </div>
+  <p class="msg" id="msg" role="status">Carregando…</p>
+  <section id="content" class="hidden">
+    <h1 id="title"></h1>
+    <p class="lead" id="lead"></p>
+    <div id="list"></div>
+  </section>
+</main>
+<script type="module" src="/confirmar.js"></script>
+</body>
+</html>

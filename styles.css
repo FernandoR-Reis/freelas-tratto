@@ -736,3 +736,22 @@ table.egrid{table-layout:fixed;min-width:860px}
   .att-row{grid-template-columns:minmax(0,1fr) auto}
   .att-row .patt{grid-column:1/-1}
 }
+
+/* card do calendário: botão de confirmação que vira (Confirmar? → Vem / Não vem) */
+.wcard .wst{font-size:11px;color:var(--muted);margin-top:2px}
+.flipw{perspective:500px;height:30px;margin-top:7px}
+.flip{position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.3,.8,.3,1)}
+@media (hover:hover){.flipw:hover .flip{transform:rotateX(180deg)}}
+.flipw:focus-within .flip,.flipw.open .flip{transform:rotateX(180deg)}
+.flipw.lock .flip{transform:none}
+.flipw .face{position:absolute;inset:0;border-radius:7px;backface-visibility:hidden;-webkit-backface-visibility:hidden;overflow:hidden}
+.flipw .front{display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--panel);color:var(--muted);border:1px solid var(--line);transition:background .3s,color .3s}
+.flipw[data-s="yes"] .front{background:var(--ok);color:#fff;border-color:transparent}
+.flipw[data-s="no"] .front{background:var(--red);color:#fff;border-color:transparent}
+.flipw .back{transform:rotateX(180deg);display:grid;grid-template-columns:1fr 1fr}
+.flipw .back button{font:inherit;font-size:11px;font-weight:700;border:0;color:#fff;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}
+.flipw .back .y{background:var(--ok)}
+.flipw .back .n{background:var(--red)}
+.flipw .back button:hover{filter:brightness(1.08)}
+.flipw .back button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+@media (prefers-reduced-motion:reduce){.flip{transition:none}}
